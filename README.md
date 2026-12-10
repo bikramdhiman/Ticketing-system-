@@ -19,6 +19,8 @@ Stop it when you are done:
 ./scripts/stop-infra.ps1
 ```
 
+The tests need the infrastructure running:
+
 ```powershell
 dotnet test
 ```
@@ -61,3 +63,4 @@ unpacked into the folders above) and install the two tools with
 
 - [Day 1: structure and building blocks](docs/learning/01-foundations.md)
 - [Day 2: EventCatalog and CQRS](docs/learning/02-cqrs.md)
+- [Day 3: holding seats](docs/learning/03-seat-holds.md)

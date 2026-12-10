@@ -29,7 +29,7 @@ function Start-Server($Name, $Port, $Exe, $Arguments) {
 }
 
 $servers = @(
-    @{ Name = 'garnet'; Port = 6379; Exe = "$Infra\dotnet-tools\garnet-server.exe"; Args = @('--bind', '127.0.0.1', '--port', '6379', '--lua') }
+    @{ Name = 'garnet'; Port = 6379; Exe = "$Infra\dotnet-tools\garnet-server.exe"; Args = @('--bind', '127.0.0.1', '--port', '6379', '--lua', '--lua-transaction-mode') }
     @{ Name = 'rabbitmq'; Port = 5672; Exe = "$RabbitSbin\rabbitmq-server.bat"; Args = $null }
     @{ Name = 'jaeger'; Port = 16686; Exe = "$Infra\jaeger\jaeger-2.23.0-windows-amd64\jaeger.exe"; Args = @('--set=extensions.jaeger_query.http.endpoint=127.0.0.1:16686', '--set=extensions.jaeger_query.grpc.endpoint=127.0.0.1:16685') }
     @{ Name = 'smtp4dev'; Port = 5080; Exe = "$Infra\dotnet-tools\smtp4dev.cmd"; Args = @('--urls=http://127.0.0.1:5080', '--smtpport=2525', '--bindaddress=127.0.0.1', '--disableipv6=true', '--imapport=""', '--pop3port=""', '--db=""') }

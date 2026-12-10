@@ -1,0 +1,40 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Booking.Data;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure;
+using Ticketing.SharedKernel;
+
+namespace Ticketing.Booking.Features;
+
+public sealed record CancelReservationCommand(Guid ReservationId, string CustomerId) : IRequest<Result>;
+
+public sealed class CancelReservationHandler(BookingDbContext db, SeatHolds holds)
+    : IRequestHandler<CancelReservationCommand, Result>
+{
+    public async Task<Result> Handle(CancelReservationCommand command, CancellationToken ct)
+    {
+        // Someone else's reservation looks exactly like a missing one.
+        var reservation = await db.Reservations.SingleOrDefaultAsync(
+            r => r.Id == command.ReservationId && r.CustomerId == command.CustomerId, ct);
+        if (reservation is null)
+            return Result.Failure(ReservationErrors.NotFound);
+
+        var cancelled = reservation.Cancel();
+        if (!cancelled.IsSuccess)
+            return cancelled;
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure(ReservationErrors.Conflict);
+        }
+
+        // Release only after the cancellation is durable.
+        await holds.ReleaseAsync(reservation.EventId, reservation.Seats.Select(s => s.SeatId), reservation.Id);
+        return Result.Success();
+    }
+}

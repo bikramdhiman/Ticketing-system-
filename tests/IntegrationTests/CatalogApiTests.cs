@@ -10,7 +10,7 @@ using Ticketing.EventCatalog.Features;
 namespace Ticketing.IntegrationTests;
 
 /// <summary>Runs the real service in memory against a throwaway SQL database.</summary>
-public sealed class CatalogApi : WebApplicationFactory<Program>, IAsyncLifetime
+public sealed class CatalogApi : WebApplicationFactory<CatalogDbContext>, IAsyncLifetime
 {
     private readonly string _database = $"CatalogTests_{Guid.NewGuid():N}";
 

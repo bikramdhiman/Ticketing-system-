@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Services\EventCatalog\Ticketing.EventCatalog.csproj" />
+    <ProjectReference Include="..\..\src\Services\Booking\Ticketing.Booking.csproj" />
   </ItemGroup>
 
 </Project>
