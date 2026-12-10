@@ -1,3 +1,4 @@
+using MassTransit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Data;
@@ -9,7 +10,7 @@ namespace Ticketing.Booking.Features;
 
 public sealed record CancelReservationCommand(Guid ReservationId, string CustomerId) : IRequest<Result>;
 
-public sealed class CancelReservationHandler(BookingDbContext db, SeatHolds holds)
+public sealed class CancelReservationHandler(BookingDbContext db, SeatHolds holds, IPublishEndpoint bus)
     : IRequestHandler<CancelReservationCommand, Result>
 {
     public async Task<Result> Handle(CancelReservationCommand command, CancellationToken ct)
@@ -23,6 +24,8 @@ public sealed class CancelReservationHandler(BookingDbContext db, SeatHolds hold
         var cancelled = reservation.Cancel();
         if (!cancelled.IsSuccess)
             return cancelled;
+
+        await bus.PublishEventsOf(reservation, ct);
 
         try
         {

@@ -1,8 +1,10 @@
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Features;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.Booking.Sagas;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -26,6 +28,36 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("Booking").Get<Bo
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<Program>());
 builder.Services.AddHealthChecks();
+
+builder.Services.AddMassTransit(bus =>
+{
+    bus.SetKebabCaseEndpointNameFormatter();
+
+    bus.AddSagaStateMachine<BookingSaga, BookingState>()
+        .EntityFrameworkRepository(repository =>
+        {
+            repository.ExistingDbContext<BookingDbContext>();
+            repository.UseSqlServer();
+        });
+
+    // Outgoing messages are written to a table in the same transaction as the data, then delivered.
+    bus.AddEntityFrameworkOutbox<BookingDbContext>(outbox =>
+    {
+        outbox.UseSqlServer();
+        outbox.UseBusOutbox();
+        outbox.QueryDelay = TimeSpan.FromSeconds(1);
+    });
+
+    // The same for receivers, plus an inbox that remembers which messages were already handled.
+    bus.AddConfigureEndpointsCallback((context, _, endpoint) =>
+        endpoint.UseEntityFrameworkOutbox<BookingDbContext>(context));
+
+    bus.UsingRabbitMq((context, rabbit) =>
+    {
+        rabbit.Host(new Uri(builder.Configuration.GetConnectionString("RabbitMq")!));
+        rabbit.ConfigureEndpoints(context);
+    });
+});
 
 var app = builder.Build();
 

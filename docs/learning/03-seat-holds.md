@@ -56,7 +56,7 @@ aggregate. Queries just read.
 - A hold can expire while a payment is running, and a second buyer can then hold the seat. **The Redis hold
   is not a guarantee.** The unique index on issued tickets (Day 6) is.
 - Nothing marks old reservations as expired; the saga timeout does that (Day 6).
-- Domain events are recorded but not published (Day 4).
+- Domain events are recorded but not published (added on Day 4).
 - `X-Customer-Id` is fake identity until the JWT (Day 7).
 - Retrying a `POST /bookings` whose answer was lost gets 409 from your own hold. An `Idempotency-Key` fixes
   that (Day 5).

@@ -1,3 +1,4 @@
+using MassTransit;
 using MediatR;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
@@ -15,7 +16,8 @@ public sealed record BookingOptions
 }
 
 public sealed class HoldSeatsHandler(
-    BookingDbContext db, CatalogClient catalog, SeatHolds holds, BookingOptions options, TimeProvider time)
+    BookingDbContext db, CatalogClient catalog, SeatHolds holds, BookingOptions options, TimeProvider time,
+    IPublishEndpoint bus)
     : IRequestHandler<HoldSeatsCommand, Result<ReservationView>>
 {
     public async Task<Result<ReservationView>> Handle(HoldSeatsCommand command, CancellationToken ct)
@@ -52,6 +54,7 @@ public sealed class HoldSeatsHandler(
         try
         {
             db.Reservations.Add(reservation);
+            await bus.PublishEventsOf(reservation, ct);
             await db.SaveChangesAsync(ct);
         }
         catch

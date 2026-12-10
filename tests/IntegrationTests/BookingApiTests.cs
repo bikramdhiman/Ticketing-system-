@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using MassTransit;
+using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -8,6 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Features;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.Booking.Sagas;
+using Ticketing.Contracts;
 using Ticketing.EventCatalog.Data;
 using Ticketing.EventCatalog.Features;
 
@@ -15,13 +20,27 @@ namespace Ticketing.IntegrationTests;
 
 /// <summary>
 /// The real Booking service talking to the real EventCatalog (both in memory), a throwaway database
-/// and the local Redis. Needs scripts/start-infra.ps1.
+/// and the local Redis and RabbitMQ. Needs scripts/start-infra.ps1. Each instance works in its own RabbitMQ
+/// virtual host, so a running copy of the app and the tests never see each other's messages.
 /// </summary>
 public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsyncLifetime
 {
     private readonly string _database = $"BookingTests_{Guid.NewGuid():N}";
 
     public CatalogApi Catalog { get; } = new();
+
+    /// <summary>Set to point at a broker address of your own, for example one where nothing listens.</summary>
+    public string? RabbitMqAddress { get; init; }
+
+    private static readonly string RabbitMq =
+        Environment.GetEnvironmentVariable("TEST_RABBITMQ_CONNECTION") ?? "amqp://127.0.0.1:5672/";
+
+    // RabbitMQ's management API, used to create the virtual host and to look inside a queue.
+    private static readonly HttpClient Broker = new()
+    {
+        BaseAddress = new Uri(Environment.GetEnvironmentVariable("TEST_RABBITMQ_API") ?? "http://127.0.0.1:15672/api/"),
+        DefaultRequestHeaders = { Authorization = new("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("guest:guest"))) }
+    };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -34,12 +53,33 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
             Environment.GetEnvironmentVariable("TEST_REDIS_CONNECTION") ?? "127.0.0.1:6379");
         // A key space of its own, so holds from the running app or an earlier run cannot interfere.
         builder.UseSetting("Booking:HoldKeyPrefix", _database);
-        builder.ConfigureTestServices(services => services
-            .AddHttpClient<CatalogClient>()
-            .ConfigurePrimaryHttpMessageHandler(() => Catalog.Server.CreateHandler()));
+        builder.UseSetting("ConnectionStrings:RabbitMq", RabbitMqAddress ?? $"{RabbitMq}{_database}");
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddHttpClient<CatalogClient>()
+                .ConfigurePrimaryHttpMessageHandler(() => Catalog.Server.CreateHandler());
+            // Queues must exist before a test publishes, or RabbitMQ drops the message.
+            if (RabbitMqAddress is null)
+                services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
+        });
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public async Task InitializeAsync()
+    {
+        if (RabbitMqAddress is not null)
+            return;
+        (await Broker.PutAsync($"vhosts/{_database}", null)).EnsureSuccessStatusCode();
+        (await Broker.PutAsJsonAsync($"permissions/{_database}/guest",
+            new { configure = ".*", write = ".*", read = ".*" })).EnsureSuccessStatusCode();
+    }
+
+    /// <summary>The messages sitting in a queue; they stay there.</summary>
+    public async Task<string> PeekQueueAsync(string queue)
+    {
+        var response = await Broker.PostAsJsonAsync($"queues/{_database}/{queue}/get",
+            new { count = 100, ackmode = "ack_requeue_true", encoding = "auto" });
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : "";
+    }
 
     async Task IAsyncLifetime.DisposeAsync()
     {
@@ -48,6 +88,8 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
 
         await DisposeAsync();
         await ((IAsyncLifetime)Catalog).DisposeAsync();
+        if (RabbitMqAddress is null)
+            await Broker.DeleteAsync($"vhosts/{_database}");
     }
 }
 
@@ -203,6 +245,133 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         copyB.Cancel(); // still believes it is Pending
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => dbB.SaveChangesAsync());
+    }
+
+    private async Task<Guid> Book()
+    {
+        var response = await Hold(As("asha"), await FreshSeats(1));
+        return (await response.Content.ReadFromJsonAsync<ReservationView>())!.Id;
+    }
+
+    /// <summary>Messages are handled in the background, so wait for the saga instead of expecting it at once.</summary>
+    private async Task<BookingState> SagaIn(string state, Guid reservationId)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            await using var scope = api.Services.CreateAsyncScope();
+            var saga = await scope.ServiceProvider.GetRequiredService<BookingDbContext>()
+                .BookingStates.AsNoTracking().SingleOrDefaultAsync(s => s.CorrelationId == reservationId);
+            if (saga?.CurrentState == state)
+                return saga;
+            Assert.True(DateTime.UtcNow < deadline, $"Saga is {saga?.CurrentState ?? "missing"}, expected {state}");
+            await Task.Delay(100);
+        }
+    }
+
+    private static async Task Eventually(Func<Task<bool>> condition, string expected)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting for {expected}");
+            await Task.Delay(100);
+        }
+    }
+
+    private async Task<int> PaymentRequestsFor(Guid reservationId)
+    {
+        var queued = await api.PeekQueueAsync(Queues.RequestPayment);
+        // One match per queued message, however many times the id appears inside it.
+        return queued.Split("\"payload\":").Skip(1).Count(message => message.Contains(reservationId.ToString()));
+    }
+
+    /// <summary>Publishes and waits until the saga has finished with exactly this message.</summary>
+    private async Task Deliver<T>(T message, Guid messageId) where T : class
+    {
+        await api.Services.GetRequiredService<IBus>().Publish(message, context => context.MessageId = messageId);
+        await Eventually(async () =>
+        {
+            await using var scope = api.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<BookingDbContext>()
+                .Set<InboxState>().AnyAsync(i => i.MessageId == messageId && i.Delivered != null);
+        }, $"the saga to handle {typeof(T).Name}");
+    }
+
+    private static BookingStarted Started(Guid id) =>
+        new(id, Show, "asha", 800_000, "INR", DateTimeOffset.UtcNow.AddMinutes(10));
+
+    [Fact]
+    public async Task A_booking_makes_the_saga_ask_for_payment()
+    {
+        var id = await Book();
+
+        var saga = await SagaIn("AwaitingPayment", id);
+
+        Assert.Equal(800_000, saga.AmountMinorUnits);
+        await Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
+    }
+
+    [Fact]
+    public async Task Cancelling_moves_the_saga_to_cancelled()
+    {
+        var buyer = As("asha");
+        var response = await Hold(buyer, await FreshSeats(1));
+        var id = (await response.Content.ReadFromJsonAsync<ReservationView>())!.Id;
+        await SagaIn("AwaitingPayment", id);
+
+        await buyer.DeleteAsync(response.Headers.Location);
+
+        await SagaIn("Cancelled", id);
+    }
+
+    [Fact]
+    public async Task A_cancellation_that_arrives_first_is_not_undone_by_the_late_start()
+    {
+        var id = Guid.NewGuid();
+
+        await Deliver(new BookingCancelled(id), Guid.NewGuid());
+        await Deliver(Started(id), Guid.NewGuid());
+
+        await SagaIn("Cancelled", id);
+        Assert.Equal(0, await PaymentRequestsFor(id));
+    }
+
+    [Fact]
+    public async Task A_message_delivered_twice_is_handled_once()
+    {
+        Guid id = Guid.NewGuid(), messageId = Guid.NewGuid();
+
+        await Deliver(Started(id), messageId);
+        await Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
+        await api.Services.GetRequiredService<IBus>().Publish(Started(id), context => context.MessageId = messageId);
+        await Task.Delay(2000); // nothing should happen, so there is nothing to wait for
+
+        Assert.Equal(1, await PaymentRequestsFor(id));
+    }
+
+    [Fact]
+    public async Task A_broker_outage_does_not_stop_bookings_and_keeps_the_message()
+    {
+        var offline = new BookingApi { RabbitMqAddress = "amqp://127.0.0.1:1/" }; // nothing listens there
+        try
+        {
+            var map = await offline.Catalog.CreateClient().GetFromJsonAsync<SeatMap>($"/events/{Show}/seats");
+            var client = offline.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Customer-Id", "asha");
+
+            var response = await Hold(client, [map!.Sections[0].Seats[0].SeatId]);
+
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            await using var scope = offline.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            var waiting = await db.Set<OutboxMessage>().SingleAsync();
+            Assert.Contains(nameof(BookingStarted), waiting.MessageType);
+        }
+        finally
+        {
+            await ((IAsyncLifetime)offline).DisposeAsync();
+        }
     }
 
     private sealed class Unreachable : HttpMessageHandler

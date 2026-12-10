@@ -1,5 +1,7 @@
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Domain;
+using Ticketing.Booking.Sagas;
 
 namespace Ticketing.Booking.Data;
 
@@ -7,8 +9,24 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
 {
     public DbSet<Reservation> Reservations => Set<Reservation>();
 
+    public DbSet<BookingState> BookingStates => Set<BookingState>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
+        // MassTransit's tables: messages waiting to be sent, and messages already received.
+        model.AddInboxStateEntity();
+        model.AddOutboxMessageEntity();
+        model.AddOutboxStateEntity();
+
+        model.Entity<BookingState>(saga =>
+        {
+            saga.HasKey(s => s.CorrelationId);
+            saga.Property(s => s.CorrelationId).ValueGeneratedNever();
+            saga.Property(s => s.CurrentState).HasMaxLength(64);
+            saga.Property(s => s.CustomerId).HasMaxLength(100);
+            saga.Property(s => s.Currency).HasMaxLength(3);
+        });
+
         model.Entity<Reservation>(reservation =>
         {
             reservation.Property(r => r.Id).ValueGeneratedNever();

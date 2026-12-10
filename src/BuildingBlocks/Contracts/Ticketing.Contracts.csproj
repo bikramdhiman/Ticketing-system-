@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Only message shapes. No logic and no dependencies, so any service can reference it. -->
+
+</Project>

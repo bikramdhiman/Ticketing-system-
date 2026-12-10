@@ -64,3 +64,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 1: structure and building blocks](docs/learning/01-foundations.md)
 - [Day 2: EventCatalog and CQRS](docs/learning/02-cqrs.md)
 - [Day 3: holding seats](docs/learning/03-seat-holds.md)
+- [Day 4: messages, outbox and the saga](docs/learning/04-messaging-outbox-saga.md)
