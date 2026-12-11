@@ -9,6 +9,8 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
 {
     public DbSet<Reservation> Reservations => Set<Reservation>();
 
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+
     public DbSet<BookingState> BookingStates => Set<BookingState>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -25,6 +27,15 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
             saga.Property(s => s.CurrentState).HasMaxLength(64);
             saga.Property(s => s.CustomerId).HasMaxLength(100);
             saga.Property(s => s.Currency).HasMaxLength(3);
+            saga.HasIndex(s => new { s.CurrentState, s.ExpiresAt }); // for finding overdue purchases
+        });
+
+        model.Entity<Ticket>(ticket =>
+        {
+            ticket.Property(t => t.Id).ValueGeneratedNever();
+            ticket.Property(t => t.CustomerId).HasMaxLength(100);
+            ticket.HasIndex(t => new { t.EventId, t.SeatId }).IsUnique();
+            ticket.HasIndex(t => t.ReservationId);
         });
 
         model.Entity<Reservation>(reservation =>

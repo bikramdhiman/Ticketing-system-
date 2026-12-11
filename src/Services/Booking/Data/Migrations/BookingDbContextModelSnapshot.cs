@@ -229,6 +229,38 @@ namespace Ticketing.Booking.Data.Migrations
                     b.ToTable("Reservations");
                 });
 
+            modelBuilder.Entity("Ticketing.Booking.Domain.Ticket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CustomerId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ReservationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SeatId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReservationId");
+
+                    b.HasIndex("EventId", "SeatId")
+                        .IsUnique();
+
+                    b.ToTable("Tickets");
+                });
+
             modelBuilder.Entity("Ticketing.Booking.Sagas.BookingState", b =>
                 {
                     b.Property<Guid>("CorrelationId")
@@ -256,6 +288,8 @@ namespace Ticketing.Booking.Data.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.HasKey("CorrelationId");
+
+                    b.HasIndex("CurrentState", "ExpiresAt");
 
                     b.ToTable("BookingStates");
                 });

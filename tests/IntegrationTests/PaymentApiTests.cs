@@ -1,6 +1,10 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using MassTransit;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,19 +12,25 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Contracts;
-using Ticketing.EventCatalog.Data;
-using Ticketing.EventCatalog.Features;
 using Ticketing.FakePsp;
 using Ticketing.Payment.Data;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Features;
 using Ticketing.Payment.Infrastructure;
-using Ticketing.Booking.Features;
 
 namespace Ticketing.IntegrationTests;
 
-/// <summary>The fake provider, run in memory.</summary>
-public sealed class ProviderApi : WebApplicationFactory<PspStore>;
+/// <summary>The fake provider, run in memory. Its webhooks go to the handler given here.</summary>
+public sealed class ProviderApi(Func<HttpMessageHandler> merchant) : WebApplicationFactory<PspStore>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development"); // webhook address and secret
+        builder.ConfigureTestServices(services => services
+            .AddHttpClient(Webhooks.ClientName)
+            .ConfigurePrimaryHttpMessageHandler(merchant));
+    }
+}
 
 /// <summary>The real Payment service calling the fake provider, with a throwaway database and virtual host.</summary>
 public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetime
@@ -32,7 +42,9 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
 
     public string VirtualHost => SharedVirtualHost ?? _database;
 
-    public ProviderApi Provider { get; } = new();
+    private ProviderApi? _provider;
+
+    public ProviderApi Provider => _provider ??= new ProviderApi(() => Server.CreateHandler());
 
     public PspStore Psp => Provider.Services.GetRequiredService<PspStore>();
 
@@ -40,13 +52,16 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
 
     public ConcurrentBag<PaymentFailed> Failed { get; } = [];
 
+    public ConcurrentBag<PaymentRefunded> Refunded { get; } = [];
+
+    private string Sql => (Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
+        ?? @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true")
+        + $";Database={_database}";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        var sql = Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
-            ?? @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true";
-
         builder.UseEnvironment("Development");
-        builder.UseSetting("ConnectionStrings:Payment", $"{sql};Database={_database}");
+        builder.UseSetting("ConnectionStrings:Payment", Sql);
         builder.UseSetting("ConnectionStrings:RabbitMq", TestBroker.ConnectionString(VirtualHost));
         for (var i = 0; i < 3; i++)
             builder.UseSetting($"Payment:RetryDelaysMs:{i}", "200");
@@ -69,6 +84,7 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
             {
                 endpoint.Handler<PaymentSucceeded>(context => { Succeeded.Add(context.Message); return Task.CompletedTask; });
                 endpoint.Handler<PaymentFailed>(context => { Failed.Add(context.Message); return Task.CompletedTask; });
+                endpoint.Handler<PaymentRefunded>(context => { Refunded.Add(context.Message); return Task.CompletedTask; });
             });
         await listener.Ready;
     }
@@ -93,10 +109,11 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        await using (var scope = Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<PaymentDbContext>().Database.EnsureDeletedAsync();
-
+        // Stop the service first: its background work must not be using the database while it is dropped.
         await DisposeAsync();
+        var options = new DbContextOptionsBuilder<PaymentDbContext>().UseSqlServer(Sql).Options;
+        await using (var db = new PaymentDbContext(options))
+            await db.Database.EnsureDeletedAsync();
         await Provider.DisposeAsync();
         if (SharedVirtualHost is null)
             await TestBroker.DeleteAsync(VirtualHost);
@@ -111,8 +128,11 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
     public PaymentApiTests(PaymentApi api)
     {
         this.api = api;
-        api.Psp.Behaviour = new PspBehaviour(); // each test starts with a provider that works
+        api.Psp.Behaviour = Works; // each test starts with a provider that works
     }
+
+    // No webhooks unless a test asks for them, so it is clear which path settled a payment.
+    private static readonly PspBehaviour Works = new() { DropWebhookRate = 1 };
 
     private static RequestPayment Request(Guid reservationId) => new(reservationId, "asha", Amount, "INR");
 
@@ -168,7 +188,7 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
     [Fact]
     public async Task A_lost_answer_is_retried_without_charging_twice()
     {
-        api.Psp.Behaviour = new PspBehaviour { LostResponseRate = 1 };
+        api.Psp.Behaviour = Works with { LostResponseRate = 1 };
         var id = Guid.NewGuid();
 
         await Send(Request(id));
@@ -181,7 +201,7 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
     [Fact]
     public async Task A_declined_card_fails_the_payment_and_books_nothing()
     {
-        api.Psp.Behaviour = new PspBehaviour { DeclineRate = 1 };
+        api.Psp.Behaviour = Works with { DeclineRate = 1 };
         var id = Guid.NewGuid();
 
         await Send(Request(id));
@@ -195,7 +215,7 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
     [Fact]
     public async Task A_provider_outage_leaves_the_payment_pending_and_parks_the_message()
     {
-        api.Psp.Behaviour = new PspBehaviour { ErrorRate = 1 };
+        api.Psp.Behaviour = Works with { ErrorRate = 1 };
         var id = Guid.NewGuid();
 
         await Send(Request(id));
@@ -208,6 +228,83 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
         Assert.Equal(PaymentStatus.Pending, (await api.PaymentFor(id))!.Status); // unknown is not the same as failed
         Assert.Empty(await api.LedgerFor(id));
         Assert.DoesNotContain(api.Failed, e => e.ReservationId == id);
+    }
+
+    private async Task<HttpStatusCode> Notify(object notice, string secret = "dev-only-webhook-secret")
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(notice, JsonSerializerOptions.Web);
+        using var content = new ByteArrayContent(body);
+        content.Headers.ContentType = new("application/json");
+        content.Headers.Add("X-Psp-Signature",
+            Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body)));
+        return (await api.CreateClient().PostAsync("/webhooks/psp", content)).StatusCode;
+    }
+
+    [Fact]
+    public async Task A_signed_webhook_settles_a_pending_payment_once()
+    {
+        api.Psp.Behaviour = Works with { ErrorRate = 1 }; // our own request never gets an answer
+        var id = Guid.NewGuid();
+        await Send(Request(id));
+        await TestBroker.Eventually(async () => await api.PaymentFor(id) is not null, "the pending payment");
+        var notice = new PspEvent($"evt_{id:N}", "charge.succeeded", "ch_from_webhook", id.ToString(), null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await Notify(notice, secret: "a guess"));
+        Assert.Equal(PaymentStatus.Pending, (await api.PaymentFor(id))!.Status);
+
+        Assert.Equal(HttpStatusCode.OK, await Notify(notice));
+        Assert.Equal(HttpStatusCode.OK, await Notify(notice));
+
+        Assert.Equal(PaymentStatus.Succeeded, (await api.PaymentFor(id))!.Status);
+        Assert.Equal(2, (await api.LedgerFor(id)).Count);
+        await TestBroker.Eventually(() => Task.FromResult(api.Succeeded.Any(e => e.ReservationId == id)),
+            "PaymentSucceeded");
+        await Task.Delay(1500);
+        Assert.Single(api.Succeeded, e => e.ReservationId == id);
+    }
+
+    [Fact]
+    public async Task A_webhook_that_beats_a_slow_reply_still_books_the_money_once()
+    {
+        // The provider sends the webhook (twice) while we are still waiting for its reply.
+        api.Psp.Behaviour = new PspBehaviour { LatencyMs = 4000, WebhookDelayMs = 100, DuplicateWebhookRate = 1 };
+        var id = Guid.NewGuid();
+
+        var waiting = Stopwatch.StartNew();
+        await Send(Request(id));
+
+        await api.Settled(id, PaymentStatus.Succeeded);
+        // Settled by the webhook, without queueing behind the consumer that is still waiting.
+        Assert.True(waiting.Elapsed < TimeSpan.FromSeconds(3), $"The webhook was held up: {waiting.Elapsed}");
+        await Task.Delay(5000); // let the slow reply arrive and be dealt with
+        Assert.Equal(2, (await api.LedgerFor(id)).Count);
+        Assert.Equal(1, ChargesFor(id));
+        Assert.Single(api.Succeeded, e => e.ReservationId == id);
+        Assert.DoesNotContain((await api.PaymentFor(id))!.Id.ToString(),
+            await TestBroker.PeekAsync(api.VirtualHost, "charge-payment_error"));
+    }
+
+    [Fact]
+    public async Task A_refund_asked_for_twice_is_made_once_and_the_ledger_nets_to_zero()
+    {
+        var id = Guid.NewGuid();
+        await Send(Request(id));
+        await api.Settled(id, PaymentStatus.Succeeded);
+        var chargeId = (await api.PaymentFor(id))!.ProviderChargeId;
+        var refunds = await api.Services.GetRequiredService<IBus>()
+            .GetSendEndpoint(new Uri($"queue:{Queues.RefundPayment}"));
+
+        await refunds.Send(new RefundPayment(id, "test"));
+        await api.Settled(id, PaymentStatus.Refunded);
+        await refunds.Send(new RefundPayment(id, "test"));
+        await Task.Delay(2000);
+
+        Assert.Single(api.Psp.Refunds, r => r.ChargeId == chargeId);
+        var ledger = await api.LedgerFor(id);
+        Assert.Equal(4, ledger.Count);
+        foreach (var account in ledger.GroupBy(e => e.Account))
+            Assert.Equal(0, account.Sum(e => e.DebitMinorUnits - e.CreditMinorUnits));
+        Assert.Single(api.Refunded, e => e.ReservationId == id);
     }
 
     [Fact]
@@ -232,38 +329,5 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
         Assert.Single(charges.Select(c => c!.ChargeId).Distinct());
         Assert.Equal(1, api.Psp.Charges.Count(c => c.Reference == key));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, changed.StatusCode);
-    }
-}
-
-/// <summary>Booking and Payment together on one virtual host, from the seat to the money.</summary>
-public sealed class BookingToPaymentTests
-{
-    [Fact]
-    public async Task Booking_seats_ends_with_the_catalog_price_being_charged()
-    {
-        var booking = new BookingApi();
-        await booking.InitializeAsync();
-        var payment = new PaymentApi { SharedVirtualHost = booking.VirtualHost };
-        try
-        {
-            await payment.InitializeAsync();
-            var buyer = booking.CreateClient();
-            buyer.DefaultRequestHeaders.Add("X-Customer-Id", "asha");
-            var map = await booking.Catalog.CreateClient()
-                .GetFromJsonAsync<SeatMap>($"/events/{CatalogSeeder.RockNightId}/seats");
-            var seats = map!.Sections[0].Seats.Take(2).Select(s => s.SeatId).ToList();
-
-            var response = await buyer.PostAsJsonAsync("/bookings",
-                new HoldSeatsRequest(CatalogSeeder.RockNightId, seats));
-            var reservation = (await response.Content.ReadFromJsonAsync<ReservationView>())!;
-
-            await payment.Settled(reservation.Id, PaymentStatus.Succeeded);
-            Assert.Equal(reservation.TotalMinorUnits, (await payment.PaymentFor(reservation.Id))!.AmountMinorUnits);
-        }
-        finally
-        {
-            await ((IAsyncLifetime)payment).DisposeAsync();
-            await ((IAsyncLifetime)booking).DisposeAsync();
-        }
     }
 }

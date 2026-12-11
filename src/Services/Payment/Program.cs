@@ -26,7 +26,18 @@ builder.Services.AddMassTransit(bus =>
     bus.AddConsumer<RequestPaymentConsumer>().Endpoint(endpoint => endpoint.Name = Queues.RequestPayment);
     bus.AddConsumer<ChargePaymentConsumer>();
 
-    bus.AddEntityFrameworkOutbox<PaymentDbContext>(outbox => outbox.UseSqlServer());
+    bus.AddConsumer<RefundPaymentConsumer>();
+
+    bus.AddEntityFrameworkOutbox<PaymentDbContext>(outbox =>
+    {
+        outbox.UseSqlServer();
+        // For the webhook, which publishes from an HTTP request.
+        outbox.UseBusOutbox();
+        outbox.QueryDelay = TimeSpan.FromSeconds(1);
+        // A webhook may settle a payment while a consumer is waiting for the provider. Read committed keeps no
+        // read lock, so the webhook is not blocked; RowVersion catches the clash instead.
+        outbox.IsolationLevel = System.Data.IsolationLevel.ReadCommitted;
+    });
 
     bus.AddConfigureEndpointsCallback((context, _, endpoint) =>
     {
@@ -53,6 +64,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapPaymentEndpoints();
+app.MapPspWebhook();
 app.MapHealthChecks("/health");
 
 app.Run();

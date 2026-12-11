@@ -1,5 +1,6 @@
 using MassTransit;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure;
@@ -13,6 +14,7 @@ public sealed record HoldSeatsCommand(Guid EventId, string CustomerId, IReadOnly
 public sealed record BookingOptions
 {
     public TimeSpan HoldDuration { get; init; } = TimeSpan.FromMinutes(10);
+    public TimeSpan ExpirySweepInterval { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 public sealed class HoldSeatsHandler(
@@ -53,6 +55,14 @@ public sealed class HoldSeatsHandler(
         //    if this process dies right here, the TTL frees the seats.
         try
         {
+            // A sold seat has no hold any more, so ask SQL. Only the buyer who won the hold gets this far.
+            if (await db.Tickets.AnyAsync(
+                    t => t.EventId == command.EventId && command.SeatIds.Contains(t.SeatId), ct))
+            {
+                await holds.ReleaseAsync(command.EventId, command.SeatIds, reservation.Id);
+                return Result.Failure<ReservationView>(ReservationErrors.SeatUnavailable);
+            }
+
             db.Reservations.Add(reservation);
             await bus.PublishEventsOf(reservation, ct);
             await db.SaveChangesAsync(ct);

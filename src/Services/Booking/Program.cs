@@ -31,6 +31,7 @@ builder.Services.AddHttpClient<CatalogClient>(client =>
 builder.Services.AddSingleton(builder.Configuration.GetSection("Booking").Get<BookingOptions>() ?? new BookingOptions());
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<Program>());
+builder.Services.AddHostedService<ExpirySweeper>();
 builder.Services.AddHealthChecks();
 
 builder.Services.AddMassTransit(bus =>
@@ -44,6 +45,9 @@ builder.Services.AddMassTransit(bus =>
             repository.UseSqlServer();
         });
 
+    bus.AddConsumer<IssueTicketsConsumer>();
+    bus.AddConsumer<CloseReservationConsumer>();
+
     // Outgoing messages are written to a table in the same transaction as the data, then delivered.
     bus.AddEntityFrameworkOutbox<BookingDbContext>(outbox =>
     {
@@ -54,7 +58,11 @@ builder.Services.AddMassTransit(bus =>
 
     // The same for receivers, plus an inbox that remembers which messages were already handled.
     bus.AddConfigureEndpointsCallback((context, _, endpoint) =>
-        endpoint.UseEntityFrameworkOutbox<BookingDbContext>(context));
+    {
+        // A lost race (unique index, RowVersion) is retried and then sees what the winner did.
+        endpoint.UseMessageRetry(retry => retry.Intervals(100, 500, 2000));
+        endpoint.UseEntityFrameworkOutbox<BookingDbContext>(context);
+    });
 
     bus.UsingRabbitMq((context, rabbit) =>
     {

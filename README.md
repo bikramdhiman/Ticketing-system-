@@ -80,3 +80,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 3: holding seats](docs/learning/03-seat-holds.md)
 - [Day 4: messages, outbox and the saga](docs/learning/04-messaging-outbox-saga.md)
 - [Day 5: payments, idempotency and the ledger](docs/learning/05-payments-idempotency-ledger.md)
+- [Day 6: tickets, refunds, timeouts and webhooks](docs/learning/06-finishing-the-purchase.md)

@@ -1,6 +1,5 @@
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
-using Ticketing.Contracts;
 using Ticketing.Payment.Data;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
@@ -21,17 +20,6 @@ public sealed class ChargePaymentConsumer(PaymentDbContext db, PspClient psp, Ti
         var charge = await psp.ChargeAsync($"reservation-{payment.ReservationId}", payment.ReservationId.ToString(),
             payment.AmountMinorUnits, payment.Currency, context.CancellationToken);
 
-        if (charge.Succeeded)
-        {
-            db.LedgerEntries.AddRange(payment.Succeed(charge.ChargeId, clock.GetUtcNow()));
-            await context.Publish(new PaymentSucceeded(
-                payment.ReservationId, payment.Id, payment.AmountMinorUnits, payment.Currency));
-        }
-        else
-        {
-            var reason = charge.DeclineReason ?? "declined";
-            payment.Fail(charge.ChargeId, reason);
-            await context.Publish(new PaymentFailed(payment.ReservationId, payment.Id, reason));
-        }
+        await db.SettleAsync(payment, charge.Succeeded, charge.ChargeId, charge.DeclineReason, context, clock.GetUtcNow());
     }
 }

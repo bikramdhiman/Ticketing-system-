@@ -2,7 +2,19 @@ using Ticketing.SharedKernel;
 
 namespace Ticketing.Booking.Domain;
 
-public enum ReservationStatus { Pending, Cancelled }
+public enum ReservationStatus
+{
+    Pending,
+    /// <summary>Paid, and the tickets are issued.</summary>
+    Confirmed,
+    /// <summary>Given up by the buyer.</summary>
+    Cancelled,
+    PaymentFailed,
+    /// <summary>No payment arrived while the seats were held.</summary>
+    Expired,
+    /// <summary>Paid, but a seat had already been sold to someone else. The money is refunded.</summary>
+    Rejected
+}
 
 // CatalogEventId is the concert; the inherited EventId identifies the message itself.
 public sealed record ReservationCreated(Guid ReservationId, Guid CatalogEventId) : DomainEvent;
@@ -15,7 +27,7 @@ public static class ReservationErrors
     public static readonly Error SeatCount = new("seats.count", $"Choose between 1 and {MaxSeats} seats");
     public static readonly Error DuplicateSeats = new("seats.duplicate", "The same seat is listed twice");
     public static readonly Error UnknownSeat = new("seats.unknown", "A seat is not part of this event");
-    public static readonly Error SeatUnavailable = new("seats.unavailable", "Someone else is holding one of these seats");
+    public static readonly Error SeatUnavailable = new("seats.unavailable", "One of these seats is held or sold");
     public static readonly Error EventNotFound = new("event.not_found", "No event with that id");
     public static readonly Error CatalogUnavailable = new("catalog.unavailable", "Cannot check seats right now, try again");
     public static readonly Error NotFound = new("reservation.not_found", "No such reservation");
@@ -68,11 +80,24 @@ public sealed class Reservation : AggregateRoot<Guid>
 
     public Result Cancel()
     {
+        var closed = Close(ReservationStatus.Cancelled);
+        if (closed.IsSuccess)
+            Raise(new ReservationCancelled(Id, EventId));
+        return closed;
+    }
+
+    public Result Confirm() => Close(ReservationStatus.Confirmed);
+    public Result FailPayment() => Close(ReservationStatus.PaymentFailed);
+    public Result Expire() => Close(ReservationStatus.Expired);
+    public Result Reject() => Close(ReservationStatus.Rejected);
+
+    /// <summary>A reservation is decided once: every outcome starts from Pending and is final.</summary>
+    private Result Close(ReservationStatus outcome)
+    {
         if (Status != ReservationStatus.Pending)
             return Result.Failure(ReservationErrors.NotPending);
 
-        Status = ReservationStatus.Cancelled;
-        Raise(new ReservationCancelled(Id, EventId));
+        Status = outcome;
         return Result.Success();
     }
 }

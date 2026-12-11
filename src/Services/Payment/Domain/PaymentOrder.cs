@@ -7,7 +7,9 @@ public enum PaymentStatus
     /// <summary>Recorded, and the outcome is not known. The money may or may not have been taken.</summary>
     Pending,
     Succeeded,
-    Failed
+    Failed,
+    /// <summary>Taken, then given back.</summary>
+    Refunded
 }
 
 /// <summary>The money owed for one reservation. There is never more than one per reservation.</summary>
@@ -48,6 +50,16 @@ public sealed class PaymentOrder : Entity<Guid>
     {
         Settle(PaymentStatus.Failed, providerChargeId);
         FailureReason = reason;
+    }
+
+    /// <summary>Adds lines the other way round; the original charge stays in the ledger.</summary>
+    public IReadOnlyList<LedgerEntry> Refund(DateTimeOffset now)
+    {
+        if (Status != PaymentStatus.Succeeded)
+            throw new InvalidOperationException($"Payment {Id} is {Status}, there is nothing to refund.");
+        Status = PaymentStatus.Refunded;
+        return LedgerEntry.Transfer(this, "Refund",
+            debit: Accounts.TicketSales, credit: Accounts.ProviderReceivable, now);
     }
 
     private void Settle(PaymentStatus outcome, string providerChargeId)

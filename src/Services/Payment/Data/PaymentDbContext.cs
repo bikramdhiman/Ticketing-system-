@@ -10,6 +10,8 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
 
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
 
+    public DbSet<WebhookReceipt> WebhookReceipts => Set<WebhookReceipt>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.AddInboxStateEntity();
@@ -28,6 +30,12 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
             payment.Property(p => p.RowVersion).IsRowVersion();
             // The last line of defence against paying twice for one reservation.
             payment.HasIndex(p => p.ReservationId).IsUnique();
+        });
+
+        model.Entity<WebhookReceipt>(receipt =>
+        {
+            receipt.HasKey(r => r.ProviderEventId);
+            receipt.Property(r => r.ProviderEventId).HasMaxLength(100);
         });
 
         model.Entity<LedgerEntry>(entry =>

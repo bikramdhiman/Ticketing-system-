@@ -29,4 +29,16 @@ public sealed class PspClient(HttpClient http)
             ? charge
             : throw new InvalidOperationException($"Unexpected answer from the provider: {charge?.Status ?? "empty"}");
     }
+
+    public async Task RefundAsync(string idempotencyKey, string chargeId, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "refunds")
+        {
+            Content = JsonContent.Create(new { chargeId })
+        };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+    }
 }

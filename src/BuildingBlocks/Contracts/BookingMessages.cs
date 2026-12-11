@@ -14,7 +14,11 @@ public sealed record BookingCancelled(Guid ReservationId);
 /// <summary>Command: asks Payment to take the money.</summary>
 public sealed record RequestPayment(Guid ReservationId, string CustomerId, long AmountMinorUnits, string Currency);
 
+/// <summary>Event: the buyer has paid and the tickets are theirs.</summary>
+public sealed record BookingConfirmed(Guid ReservationId, string CustomerId);
+
 public static class Queues
 {
     public const string RequestPayment = "request-payment";
+    public const string RefundPayment = "refund-payment";
 }

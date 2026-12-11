@@ -29,20 +29,27 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
 
     public string VirtualHost => _database;
 
+    /// <summary>Set to make seat holds run out quickly.</summary>
+    public TimeSpan? HoldDuration { get; init; }
+
     /// <summary>Set to point at a broker address of your own, for example one where nothing listens.</summary>
     public string? RabbitMqAddress { get; init; }
 
+    private string Sql => (Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
+        ?? @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true")
+        + $";Database={_database}";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        var sql = Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
-            ?? @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true";
-
         builder.UseEnvironment("Development");
-        builder.UseSetting("ConnectionStrings:Booking", $"{sql};Database={_database}");
+        builder.UseSetting("ConnectionStrings:Booking", Sql);
         builder.UseSetting("ConnectionStrings:Redis",
             Environment.GetEnvironmentVariable("TEST_REDIS_CONNECTION") ?? "127.0.0.1:6379");
         // A key space of its own, so holds from the running app or an earlier run cannot interfere.
         builder.UseSetting("Booking:HoldKeyPrefix", _database);
+        builder.UseSetting("Booking:ExpirySweepInterval", "00:00:00.300");
+        if (HoldDuration is { } hold)
+            builder.UseSetting("Booking:HoldDuration", hold.ToString());
         builder.UseSetting("ConnectionStrings:RabbitMq", RabbitMqAddress ?? TestBroker.ConnectionString(VirtualHost));
         builder.ConfigureTestServices(services =>
         {
@@ -64,10 +71,11 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        await using (var scope = Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<BookingDbContext>().Database.EnsureDeletedAsync();
-
+        // Stop the service first: its background work must not be using the database while it is dropped.
         await DisposeAsync();
+        var options = new DbContextOptionsBuilder<BookingDbContext>().UseSqlServer(Sql).Options;
+        await using (var db = new BookingDbContext(options))
+            await db.Database.EnsureDeletedAsync();
         await ((IAsyncLifetime)Catalog).DisposeAsync();
         if (RabbitMqAddress is null)
             await TestBroker.DeleteAsync(VirtualHost);
