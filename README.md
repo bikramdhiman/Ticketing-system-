@@ -25,8 +25,22 @@ The tests need the infrastructure running:
 dotnet test
 ```
 
+To book and pay for a seat, run these four, each in its own terminal:
+
+```powershell
+dotnet run --project src/Services/EventCatalog
+```
+
 ```powershell
 dotnet run --project src/Services/Booking
+```
+
+```powershell
+dotnet run --project src/Services/Payment
+```
+
+```powershell
+dotnet run --project src/Services/FakePsp
 ```
 
 ## Services
@@ -65,3 +79,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 2: EventCatalog and CQRS](docs/learning/02-cqrs.md)
 - [Day 3: holding seats](docs/learning/03-seat-holds.md)
 - [Day 4: messages, outbox and the saga](docs/learning/04-messaging-outbox-saga.md)
+- [Day 5: payments, idempotency and the ledger](docs/learning/05-payments-idempotency-ledger.md)

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text;
 using MassTransit;
 using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.AspNetCore.Hosting;
@@ -20,8 +19,7 @@ namespace Ticketing.IntegrationTests;
 
 /// <summary>
 /// The real Booking service talking to the real EventCatalog (both in memory), a throwaway database
-/// and the local Redis and RabbitMQ. Needs scripts/start-infra.ps1. Each instance works in its own RabbitMQ
-/// virtual host, so a running copy of the app and the tests never see each other's messages.
+/// and the local Redis and RabbitMQ. Needs scripts/start-infra.ps1.
 /// </summary>
 public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsyncLifetime
 {
@@ -29,18 +27,10 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
 
     public CatalogApi Catalog { get; } = new();
 
+    public string VirtualHost => _database;
+
     /// <summary>Set to point at a broker address of your own, for example one where nothing listens.</summary>
     public string? RabbitMqAddress { get; init; }
-
-    private static readonly string RabbitMq =
-        Environment.GetEnvironmentVariable("TEST_RABBITMQ_CONNECTION") ?? "amqp://127.0.0.1:5672/";
-
-    // RabbitMQ's management API, used to create the virtual host and to look inside a queue.
-    private static readonly HttpClient Broker = new()
-    {
-        BaseAddress = new Uri(Environment.GetEnvironmentVariable("TEST_RABBITMQ_API") ?? "http://127.0.0.1:15672/api/"),
-        DefaultRequestHeaders = { Authorization = new("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("guest:guest"))) }
-    };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -53,7 +43,7 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
             Environment.GetEnvironmentVariable("TEST_REDIS_CONNECTION") ?? "127.0.0.1:6379");
         // A key space of its own, so holds from the running app or an earlier run cannot interfere.
         builder.UseSetting("Booking:HoldKeyPrefix", _database);
-        builder.UseSetting("ConnectionStrings:RabbitMq", RabbitMqAddress ?? $"{RabbitMq}{_database}");
+        builder.UseSetting("ConnectionStrings:RabbitMq", RabbitMqAddress ?? TestBroker.ConnectionString(VirtualHost));
         builder.ConfigureTestServices(services =>
         {
             services.AddHttpClient<CatalogClient>()
@@ -66,20 +56,11 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
 
     public async Task InitializeAsync()
     {
-        if (RabbitMqAddress is not null)
-            return;
-        (await Broker.PutAsync($"vhosts/{_database}", null)).EnsureSuccessStatusCode();
-        (await Broker.PutAsJsonAsync($"permissions/{_database}/guest",
-            new { configure = ".*", write = ".*", read = ".*" })).EnsureSuccessStatusCode();
+        if (RabbitMqAddress is null)
+            await TestBroker.CreateAsync(VirtualHost);
     }
 
-    /// <summary>The messages sitting in a queue; they stay there.</summary>
-    public async Task<string> PeekQueueAsync(string queue)
-    {
-        var response = await Broker.PostAsJsonAsync($"queues/{_database}/{queue}/get",
-            new { count = 100, ackmode = "ack_requeue_true", encoding = "auto" });
-        return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : "";
-    }
+    public Task<string> PeekQueueAsync(string queue) => TestBroker.PeekAsync(VirtualHost, queue);
 
     async Task IAsyncLifetime.DisposeAsync()
     {
@@ -89,7 +70,7 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
         await DisposeAsync();
         await ((IAsyncLifetime)Catalog).DisposeAsync();
         if (RabbitMqAddress is null)
-            await Broker.DeleteAsync($"vhosts/{_database}");
+            await TestBroker.DeleteAsync(VirtualHost);
     }
 }
 
@@ -269,16 +250,6 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         }
     }
 
-    private static async Task Eventually(Func<Task<bool>> condition, string expected)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (!await condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting for {expected}");
-            await Task.Delay(100);
-        }
-    }
-
     private async Task<int> PaymentRequestsFor(Guid reservationId)
     {
         var queued = await api.PeekQueueAsync(Queues.RequestPayment);
@@ -290,7 +261,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
     private async Task Deliver<T>(T message, Guid messageId) where T : class
     {
         await api.Services.GetRequiredService<IBus>().Publish(message, context => context.MessageId = messageId);
-        await Eventually(async () =>
+        await TestBroker.Eventually(async () =>
         {
             await using var scope = api.Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<BookingDbContext>()
@@ -309,7 +280,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         var saga = await SagaIn("AwaitingPayment", id);
 
         Assert.Equal(800_000, saga.AmountMinorUnits);
-        await Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
+        await TestBroker.Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
     }
 
     [Fact]
@@ -343,7 +314,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         Guid id = Guid.NewGuid(), messageId = Guid.NewGuid();
 
         await Deliver(Started(id), messageId);
-        await Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
+        await TestBroker.Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
         await api.Services.GetRequiredService<IBus>().Publish(Started(id), context => context.MessageId = messageId);
         await Task.Delay(2000); // nothing should happen, so there is nothing to wait for
 

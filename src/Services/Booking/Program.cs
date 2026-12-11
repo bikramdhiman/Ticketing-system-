@@ -13,7 +13,11 @@ builder.Services.AddDbContext<BookingDbContext>(options =>
 
 // One shared connection for the whole app; it is thread-safe and expensive to create.
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
-    ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis")!));
+{
+    var options = ConfigurationOptions.Parse(builder.Configuration.GetConnectionString("Redis")!);
+    options.AbortOnConnectFail = false; // start even if Redis is down, and keep trying
+    return ConnectionMultiplexer.Connect(options);
+});
 builder.Services.AddSingleton(services => new SeatHolds(
     services.GetRequiredService<IConnectionMultiplexer>(),
     builder.Configuration["Booking:HoldKeyPrefix"] ?? "seat-hold"));
@@ -60,6 +64,9 @@ builder.Services.AddMassTransit(bus =>
 });
 
 var app = builder.Build();
+
+// Connect now, not on the first request: a burst hitting a cold service would block every thread on the connect.
+app.Services.GetRequiredService<IConnectionMultiplexer>();
 
 if (app.Environment.IsDevelopment())
 {
