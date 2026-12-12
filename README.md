@@ -1,5 +1,7 @@
 # TicketingSystem
 
+[![CI](https://github.com/bikramdhiman/Ticketing-system-/actions/workflows/ci.yml/badge.svg)](https://github.com/bikramdhiman/Ticketing-system-/actions/workflows/ci.yml)
+
 An event-driven ticket-booking platform, rebuilt step by step to learn distributed-systems patterns.
 The goal it is built around: **never sell the same seat twice**, even with retries, timeouts and crowds.
 
@@ -93,3 +95,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 5: payments, idempotency and the ledger](docs/learning/05-payments-idempotency-ledger.md)
 - [Day 6: tickets, refunds, timeouts and webhooks](docs/learning/06-finishing-the-purchase.md)
 - [Day 7: gateway, identity, email and observability](docs/learning/07-gateway-identity-observability.md)
+- [Day 8: testing and CI](docs/learning/08-testing-and-ci.md)

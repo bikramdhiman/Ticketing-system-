@@ -138,6 +138,49 @@ public sealed class PurchaseTests : IClassFixture<PurchaseSystem>
     }
 
     [Fact]
+    public async Task A_hundred_buyers_for_one_seat_end_in_exactly_one_ticket()
+    {
+        var seat = await system.FreshSeats(1);
+
+        var responses = await Task.WhenAll(Enumerable.Range(1, 100).Select(i => system.Hold($"crowd-{i}", seat)));
+
+        var winner = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.Equal(99, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        var reservation = (await winner.Content.ReadFromJsonAsync<ReservationView>())!;
+        await system.Ends(reservation.Id, "Confirmed", ReservationStatus.Confirmed);
+        Assert.Equal(reservation.Id, Assert.Single(await system.TicketsFor(seat)).ReservationId);
+        Assert.Equal(PaymentStatus.Succeeded, (await system.Payment.PaymentFor(reservation.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task Even_with_no_Redis_holds_ten_paying_buyers_get_one_ticket_and_nine_refunds()
+    {
+        // Slow enough that all ten have booked before the first payment returns.
+        system.Payment.Psp.Behaviour = Works with { LatencyMs = 3000 };
+        var seat = await system.FreshSeats(1);
+        var holds = system.Booking.Services.GetRequiredService<SeatHolds>();
+        var reservations = new List<Guid>();
+        for (var buyer = 1; buyer <= 10; buyer++)
+        {
+            var reservation = await system.Book($"rival-{buyer}", seat);
+            reservations.Add(reservation.Id);
+            await holds.ReleaseAsync(CatalogSeeder.RockNightId, seat, reservation.Id); // the gate is gone
+        }
+
+        await TestBroker.Eventually(async () =>
+        {
+            var payments = await Task.WhenAll(reservations.Select(system.Payment.PaymentFor));
+            return payments.Count(p => p?.Status == PaymentStatus.Refunded) == 9;
+        }, "nine of the ten payments to be refunded");
+
+        var ticket = Assert.Single(await system.TicketsFor(seat));
+        await system.Ends(ticket.ReservationId, "Confirmed", ReservationStatus.Confirmed);
+        Assert.Equal(PaymentStatus.Succeeded, (await system.Payment.PaymentFor(ticket.ReservationId))!.Status);
+        foreach (var loser in reservations.Where(id => id != ticket.ReservationId))
+            await system.Ends(loser, "Refunded", ReservationStatus.Rejected);
+    }
+
+    [Fact]
     public async Task A_declined_payment_frees_the_seats()
     {
         system.Payment.Psp.Behaviour = Works with { DeclineRate = 1 };

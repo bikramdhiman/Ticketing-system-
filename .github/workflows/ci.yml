@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # For a database that lives only as long as this run, on a machine nothing else can reach.
+  SQL_PASSWORD: Ci-${{ github.run_id }}-Throwaway
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # The same servers scripts/start-infra.ps1 starts on a laptop, on the same ports.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Ci-${{ github.run_id }}-Throwaway
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"
+          --health-interval 10s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        ports: ["5672:5672", "15672:15672"]
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s --health-retries 15
+      smtp4dev:
+        image: rnwood/smtp4dev:v3
+        ports: ["5080:80", "2525:25"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build --configuration Release
+
+      - name: Wait for the test inbox and the broker's API
+        run: |
+          for url in http://127.0.0.1:5080/api/Messages http://127.0.0.1:15672/; do
+            curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors --output /dev/null "$url"
+          done
+
+      - name: Test
+        env:
+          TEST_SQL_CONNECTION: Server=127.0.0.1,1433;User Id=sa;Password=${{ env.SQL_PASSWORD }};TrustServerCertificate=true
+        run: |
+          set -o pipefail
+          dotnet test --configuration Release --no-build 2>&1 | tee test.log
+
+      # Shows what failed on the run's summary page, without opening the full log.
+      - name: Summarise failures
+        if: failure() && hashFiles('test.log') != ''
+        run: |
+          grep -E -A4 "^\s+Failed " test.log | grep -v "^--" | head -40 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
