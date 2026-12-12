@@ -23,10 +23,11 @@ public static class BookingEndpoints
         });
 
         bookings.MapPost("/", async (HoldSeatsRequest request,
-            [FromHeader(Name = CustomerHeader)] string customerId, ISender sender, CancellationToken ct) =>
+            [FromHeader(Name = CustomerHeader)] string customerId,
+            [FromHeader(Name = "Idempotency-Key")] string? key, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(
-                new HoldSeatsCommand(request.EventId, customerId, request.SeatIds ?? []), ct);
+            var result = await sender.Send(new HoldSeatsCommand(request.EventId, customerId, request.SeatIds ?? [],
+                string.IsNullOrWhiteSpace(key) ? null : key), ct);
             return result.IsSuccess
                 ? Results.Created($"/bookings/{result.Value.Id}", result.Value)
                 : Problem(result.Error!);
@@ -53,7 +54,8 @@ public static class BookingEndpoints
             error == ReservationErrors.NotFound || error == ReservationErrors.EventNotFound ? 404
             : error == ReservationErrors.CatalogUnavailable ? 503
             : error == ReservationErrors.SeatUnavailable || error == ReservationErrors.NotPending
-              || error == ReservationErrors.Conflict ? 409
+              || error == ReservationErrors.Conflict || error == ReservationErrors.InProgress ? 409
+            : error == ReservationErrors.KeyReused ? 422
             : 400;
         return Results.Json(error, statusCode: status);
     }

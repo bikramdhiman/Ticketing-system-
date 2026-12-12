@@ -46,6 +46,22 @@ public sealed class SeatHolds(IConnectionMultiplexer redis, string keyPrefix)
         return (int)result;
     }
 
+    // A marker saying "this request is being worked on", so a double click is not mistaken for a rival buyer.
+    // The same two scripts, on one key. The customer's length keeps "a:b" + "c" apart from "a" + "b:c".
+    public async Task<bool> TryStartRequestAsync(string customerId, string requestKey, Guid holderId, TimeSpan ttl)
+    {
+        var result = await redis.GetDatabase().ScriptEvaluateAsync(
+            Acquire, [Request(customerId, requestKey)], [holderId.ToString(), (long)ttl.TotalMilliseconds]);
+        return (int)result == 1;
+    }
+
+    public Task FinishRequestAsync(string customerId, string requestKey, Guid holderId) =>
+        redis.GetDatabase().ScriptEvaluateAsync(
+            Release, [Request(customerId, requestKey)], [holderId.ToString()]);
+
+    private RedisKey Request(string customerId, string requestKey) =>
+        $"{keyPrefix}:request:{customerId.Length}:{customerId}:{requestKey}";
+
     // The {braces} make Redis Cluster put all seats of one event on one node, which a multi-key script needs.
     private RedisKey[] Keys(Guid eventId, IEnumerable<Guid> seatIds) =>
         [.. seatIds.Select(seatId => (RedisKey)$"{keyPrefix}:{{{eventId}}}:{seatId}")];

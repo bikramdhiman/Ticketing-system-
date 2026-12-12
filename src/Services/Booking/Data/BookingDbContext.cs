@@ -47,6 +47,11 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
             reservation.Ignore(r => r.Total);
             reservation.Ignore(r => r.DomainEvents);
             reservation.HasIndex(r => r.CustomerId);
+            // Keys are compared exactly (SQL Server ignores case by default), and belong to one customer.
+            reservation.Property(r => r.IdempotencyKey)
+                .HasMaxLength(ReservationErrors.MaxKeyLength).UseCollation("Latin1_General_BIN2");
+            reservation.HasIndex(r => new { r.CustomerId, r.IdempotencyKey })
+                .IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
 
             reservation.OwnsMany(r => r.Seats, seat =>
             {

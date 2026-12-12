@@ -58,8 +58,27 @@ aggregate. Queries just read.
 - Nothing marks old reservations as expired; the saga timeout does that (Day 6).
 - Domain events are recorded but not published (added on Day 4).
 - `X-Customer-Id` is fake identity until the JWT (Day 7).
-- Retrying a `POST /bookings` whose answer was lost gets 409 from your own hold. An `Idempotency-Key` fixes
-  that (Day 5).
+
+## Retrying a booking (added after Day 6)
+
+If the answer to `POST /bookings` is lost, the buyer's retry used to get 409 from their own hold, while the first
+booking went on to take payment. Now the client sends an `Idempotency-Key` header: a new value each time the buyer
+presses Book, the same value when that press is retried.
+
+| The request | The answer |
+|---|---|
+| Key not seen before | book as usual, and store the key on the reservation |
+| Same key, same event and seats | the same reservation, as it is now (it may be `Confirmed` or `Cancelled`) |
+| Same key, different event or seats | 422 `request.key_reused` |
+| Same key while the first is still running | 409 `request.in_progress`: try again |
+| No key | works as before, with no protection |
+
+Two things keep it correct. A short Redis marker stops a double click from competing with itself, and a unique index
+on `(CustomerId, IdempotencyKey)` makes two reservations for one key impossible even if the marker is lost.
+A refused booking is not stored, so retrying it tries again.
+
+*Interview point:* the key names what the buyer meant to do. After a cancellation or a declined card, booking again is
+a new intention and needs a new key; after a timeout the result is unknown, so the key stays the same.
 
 ## Interview questions
 - *Why not just use a database lock?* It would be held for the whole checkout, minutes long.

@@ -8,7 +8,8 @@ using Ticketing.SharedKernel;
 
 namespace Ticketing.Booking.Features;
 
-public sealed record HoldSeatsCommand(Guid EventId, string CustomerId, IReadOnlyList<Guid> SeatIds)
+public sealed record HoldSeatsCommand(
+    Guid EventId, string CustomerId, IReadOnlyList<Guid> SeatIds, string? IdempotencyKey = null)
     : IRequest<Result<ReservationView>>;
 
 public sealed record BookingOptions
@@ -22,7 +23,37 @@ public sealed class HoldSeatsHandler(
     IPublishEndpoint bus)
     : IRequestHandler<HoldSeatsCommand, Result<ReservationView>>
 {
+    // Longer than a request can take. Only matters if the process dies while the marker is set.
+    private static readonly TimeSpan RequestMarker = TimeSpan.FromSeconds(30);
+
     public async Task<Result<ReservationView>> Handle(HoldSeatsCommand command, CancellationToken ct)
+    {
+        if (command.IdempotencyKey is not { } key)
+            return await Book(command, ct);
+        if (key.Length > ReservationErrors.MaxKeyLength)
+            return Result.Failure<ReservationView>(ReservationErrors.KeyTooLong);
+
+        var attempt = Guid.NewGuid();
+        if (!await holds.TryStartRequestAsync(command.CustomerId, key, attempt, RequestMarker))
+            return Result.Failure<ReservationView>(ReservationErrors.InProgress);
+        try
+        {
+            // A retry gets the booking it already made, as it is now. Nothing is held or charged again.
+            var earlier = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(
+                r => r.CustomerId == command.CustomerId && r.IdempotencyKey == key, ct);
+            if (earlier is null)
+                return await Book(command, ct);
+            return earlier.IsFor(command.EventId, command.SeatIds)
+                ? Result.Success(ReservationView.From(earlier))
+                : Result.Failure<ReservationView>(ReservationErrors.KeyReused);
+        }
+        finally
+        {
+            await holds.FinishRequestAsync(command.CustomerId, key, attempt);
+        }
+    }
+
+    private async Task<Result<ReservationView>> Book(HoldSeatsCommand command, CancellationToken ct)
     {
         // 1. Which seats exist, and what do they cost? Never trust a price sent by the client.
         var seatMap = await catalog.GetSeatMapAsync(command.EventId, ct);
@@ -42,7 +73,8 @@ public sealed class HoldSeatsHandler(
             .ToList();
 
         var created = Reservation.Create(
-            Guid.NewGuid(), command.EventId, command.CustomerId, seats, time.GetUtcNow(), options.HoldDuration);
+            Guid.NewGuid(), command.EventId, command.CustomerId, seats, time.GetUtcNow(), options.HoldDuration,
+            command.IdempotencyKey);
         if (!created.IsSuccess)
             return Result.Failure<ReservationView>(created.Error!);
         var reservation = created.Value;

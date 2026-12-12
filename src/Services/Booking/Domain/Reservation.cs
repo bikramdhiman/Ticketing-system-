@@ -33,6 +33,11 @@ public static class ReservationErrors
     public static readonly Error NotFound = new("reservation.not_found", "No such reservation");
     public static readonly Error NotPending = new("reservation.not_pending", "Only a pending reservation can be cancelled");
     public static readonly Error Conflict = new("reservation.conflict", "The reservation changed meanwhile, reload and retry");
+    public const int MaxKeyLength = 100;
+
+    public static readonly Error KeyTooLong = new("request.key_too_long", $"An Idempotency-Key has at most {MaxKeyLength} characters");
+    public static readonly Error KeyReused = new("request.key_reused", "This Idempotency-Key was used for a different booking");
+    public static readonly Error InProgress = new("request.in_progress", "This booking is still being made, try again");
 }
 
 public sealed class Reservation : AggregateRoot<Guid>
@@ -48,6 +53,9 @@ public sealed class Reservation : AggregateRoot<Guid>
     public DateTimeOffset ExpiresAt { get; private set; }
     public IReadOnlyList<ReservationSeat> Seats => _seats;
 
+    /// <summary>The buyer's name for this attempt to book. A retry carries the same one. Null if none was sent.</summary>
+    public string? IdempotencyKey { get; private set; }
+
     /// <summary>SQL Server bumps this on every update; saving with a stale value fails.</summary>
     public byte[] RowVersion { get; private set; } = [];
 
@@ -55,7 +63,8 @@ public sealed class Reservation : AggregateRoot<Guid>
 
     public static Result<Reservation> Create(
         Guid id, Guid eventId, string customerId,
-        IReadOnlyCollection<ReservationSeat> seats, DateTimeOffset now, TimeSpan holdFor)
+        IReadOnlyCollection<ReservationSeat> seats, DateTimeOffset now, TimeSpan holdFor,
+        string? idempotencyKey = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(customerId);
 
@@ -71,7 +80,8 @@ public sealed class Reservation : AggregateRoot<Guid>
             CustomerId = customerId,
             Status = ReservationStatus.Pending,
             CreatedAt = now,
-            ExpiresAt = now + holdFor
+            ExpiresAt = now + holdFor,
+            IdempotencyKey = idempotencyKey
         };
         reservation._seats.AddRange(seats);
         reservation.Raise(new ReservationCreated(id, eventId));
@@ -90,6 +100,10 @@ public sealed class Reservation : AggregateRoot<Guid>
     public Result FailPayment() => Close(ReservationStatus.PaymentFailed);
     public Result Expire() => Close(ReservationStatus.Expired);
     public Result Reject() => Close(ReservationStatus.Rejected);
+
+    /// <summary>Is this the booking that was asked for? The order of the seats does not matter.</summary>
+    public bool IsFor(Guid eventId, IReadOnlyCollection<Guid> seatIds) =>
+        EventId == eventId && seatIds.Count == _seats.Count && _seats.All(s => seatIds.Contains(s.SeatId));
 
     /// <summary>A reservation is decided once: every outcome starts from Pending and is final.</summary>
     private Result Close(ReservationStatus outcome)

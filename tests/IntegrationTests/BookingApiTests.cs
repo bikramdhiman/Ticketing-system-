@@ -117,7 +117,10 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal("Pending", loaded!.Status);
-        Assert.Equal(1_600_000, loaded.TotalMinorUnits); // two VIP seats at 8000 INR
+        var map = await api.Catalog.CreateClient().GetFromJsonAsync<SeatMap>($"/events/{Show}/seats");
+        var price = map!.Sections.SelectMany(s => s.Seats.Select(seat => (seat.SeatId, s.PriceMinorUnits)))
+            .Where(x => seats.Contains(x.SeatId)).Sum(x => x.PriceMinorUnits);
+        Assert.Equal(price, loaded.TotalMinorUnits); // which section depends on the seats other tests took
         Assert.Equal(created!.Id, loaded.Id);
     }
 
@@ -135,6 +138,98 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         await using var scope = api.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
         Assert.Equal(1, await db.Reservations.CountAsync(r => r.Seats.Any(s => s.SeatId == seat[0])));
+    }
+
+    private static Task<HttpResponseMessage> Hold(HttpClient client, IEnumerable<Guid> seats, string key)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/bookings")
+        {
+            Content = JsonContent.Create(new HoldSeatsRequest(Show, [.. seats]))
+        };
+        request.Headers.Add("Idempotency-Key", key);
+        return client.SendAsync(request);
+    }
+
+    private static async Task<ReservationView> Created(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<ReservationView>())!;
+    }
+
+    private async Task<int> ReservationsFor(Guid seat)
+    {
+        await using var scope = api.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<BookingDbContext>()
+            .Reservations.CountAsync(r => r.Seats.Any(s => s.SeatId == seat));
+    }
+
+    [Fact]
+    public async Task A_retried_booking_returns_the_first_reservation()
+    {
+        var buyer = As("asha");
+        var seats = await FreshSeats(2);
+        var key = Guid.NewGuid().ToString();
+
+        var first = await Created(await Hold(buyer, seats, key));
+        var retry = await Created(await Hold(buyer, [seats[1], seats[0]], key)); // the order does not matter
+
+        Assert.Equal(first.Id, retry.Id);
+        Assert.Equal(1, await ReservationsFor(seats[0]));
+    }
+
+    [Fact]
+    public async Task A_key_belongs_to_one_booking_of_one_customer()
+    {
+        var seats = await FreshSeats(3);
+        var key = Guid.NewGuid().ToString();
+        var first = await Created(await Hold(As("asha"), [seats[0]], key));
+
+        var otherSeats = await Hold(As("asha"), [seats[1]], key);
+        var otherCustomer = await Created(await Hold(As("ravi"), [seats[1]], key));
+        var tooLong = await Hold(As("asha"), [seats[2]], new string('k', 101));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, otherSeats.StatusCode);
+        Assert.NotEqual(first.Id, otherCustomer.Id);
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_cancelled_booking_is_replayed_as_cancelled_and_a_new_key_books_again()
+    {
+        var buyer = As("asha");
+        var seat = await FreshSeats(1);
+        var key = Guid.NewGuid().ToString();
+        var first = await Created(await Hold(buyer, seat, key));
+        await buyer.DeleteAsync($"/bookings/{first.Id}");
+
+        var retry = await Created(await Hold(buyer, seat, key));
+        var again = await Created(await Hold(buyer, seat, Guid.NewGuid().ToString()));
+
+        Assert.Equal((first.Id, "Cancelled"), (retry.Id, retry.Status));
+        Assert.NotEqual(first.Id, again.Id);
+    }
+
+    [Fact]
+    public async Task The_same_request_sent_many_times_at_once_books_once()
+    {
+        var buyer = As("asha");
+        var seat = await FreshSeats(1);
+        var key = Guid.NewGuid().ToString();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 30).Select(_ => Hold(buyer, seat, key)));
+
+        // Each copy either gets the booking or is told to try again; none is told the seat is taken.
+        var ids = new HashSet<Guid>();
+        foreach (var response in responses)
+        {
+            if (response.StatusCode == HttpStatusCode.Created)
+                ids.Add((await response.Content.ReadFromJsonAsync<ReservationView>())!.Id);
+            else
+                Assert.Contains("request.in_progress", await response.Content.ReadAsStringAsync());
+        }
+        Assert.Single(ids);
+        Assert.Equal(ids.Single(), (await Created(await Hold(buyer, seat, key))).Id);
+        Assert.Equal(1, await ReservationsFor(seat[0]));
     }
 
     [Fact]
@@ -287,7 +382,10 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
 
         var saga = await SagaIn("AwaitingPayment", id);
 
-        Assert.Equal(800_000, saga.AmountMinorUnits);
+        await using var scope = api.Services.CreateAsyncScope();
+        var booked = await scope.ServiceProvider.GetRequiredService<BookingDbContext>()
+            .Reservations.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.Equal(booked.Total.MinorUnits, saga.AmountMinorUnits);
         await TestBroker.Eventually(async () => await PaymentRequestsFor(id) == 1, "a payment request in the queue");
     }
 

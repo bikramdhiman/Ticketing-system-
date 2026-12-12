@@ -79,7 +79,7 @@ It now connects at startup. The code had been there since Day 3; more tests runn
 - No webhook (Day 6).
 - A payment can still be taken for a reservation that was cancelled or has expired (Day 6 refunds it).
 - Nothing moves messages out of the error queue.
-- `POST /bookings` itself has no idempotency key yet.
+- `POST /bookings` itself had no idempotency key; it has one now (see the [Day 3 note](03-seat-holds.md)).
 - The fake provider keeps its records in memory.
 
 ## Try this
