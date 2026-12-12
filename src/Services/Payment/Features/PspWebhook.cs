@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Payment.Data;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
+using Ticketing.ServiceDefaults;
 
 namespace Ticketing.Payment.Features;
 
@@ -16,7 +17,7 @@ public static class PspWebhook
     public static void MapPspWebhook(this IEndpointRouteBuilder app) =>
         app.MapPost("/webhooks/psp", async (
             HttpRequest request, IConfiguration configuration, PaymentDbContext db, IPublishEndpoint bus,
-            TimeProvider clock, CancellationToken ct) =>
+            TimeProvider clock, TicketingMetrics metrics, ILoggerFactory logs, CancellationToken ct) =>
         {
             // The signature covers the exact bytes sent, so read the body before parsing anything.
             using var buffer = new MemoryStream();
@@ -38,7 +39,8 @@ public static class PspWebhook
                 return Results.NotFound();
 
             db.WebhookReceipts.Add(new WebhookReceipt { ProviderEventId = notice.EventId, ReceivedAt = clock.GetUtcNow() });
-            if (payment.Status == PaymentStatus.Pending)
+            var settles = payment.Status == PaymentStatus.Pending;
+            if (settles)
                 await db.SettleAsync(payment, notice.Type == "charge.succeeded", notice.ChargeId,
                     notice.DeclineReason, bus, clock.GetUtcNow());
 
@@ -50,6 +52,12 @@ public static class PspWebhook
             {
                 // Someone else settled it or stored this receipt first. The provider will send it again.
                 return Results.Conflict();
+            }
+            if (settles)
+            {
+                metrics.Payment(notice.Type == "charge.succeeded" ? "succeeded" : "failed");
+                logs.CreateLogger(nameof(PspWebhook)).LogInformation(
+                    "Payment for {ReservationId} settled by webhook: {Status}", reservationId, payment.Status);
             }
             return Results.Ok();
         });

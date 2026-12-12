@@ -46,9 +46,7 @@ public class PurchaseSystem : IAsyncLifetime
 
     public HttpClient As(string customer)
     {
-        var client = Booking.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Customer-Id", customer);
-        return client;
+        return Booking.CreateClient().SignIn(Booking.Services, customer);
     }
 
     public async Task<List<Guid>> FreshSeats(int count)

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.ServiceDefaults;
 using Ticketing.SharedKernel;
 
 namespace Ticketing.Booking.Features;
@@ -20,7 +21,7 @@ public sealed record BookingOptions
 
 public sealed class HoldSeatsHandler(
     BookingDbContext db, CatalogClient catalog, SeatHolds holds, BookingOptions options, TimeProvider time,
-    IPublishEndpoint bus)
+    IPublishEndpoint bus, TicketingMetrics metrics, ILogger<HoldSeatsHandler> log)
     : IRequestHandler<HoldSeatsCommand, Result<ReservationView>>
 {
     // Longer than a request can take. Only matters if the process dies while the marker is set.
@@ -81,7 +82,10 @@ public sealed class HoldSeatsHandler(
 
         // 2. Claim the seats before writing anything: losers are turned away without touching SQL.
         if (!await holds.TryHoldAsync(command.EventId, command.SeatIds, reservation.Id, options.HoldDuration))
+        {
+            metrics.Booking("seat_unavailable");
             return Result.Failure<ReservationView>(ReservationErrors.SeatUnavailable);
+        }
 
         // 3. Redis and SQL cannot share a transaction. If the save fails, undo the claim;
         //    if this process dies right here, the TTL frees the seats.
@@ -92,6 +96,7 @@ public sealed class HoldSeatsHandler(
                     t => t.EventId == command.EventId && command.SeatIds.Contains(t.SeatId), ct))
             {
                 await holds.ReleaseAsync(command.EventId, command.SeatIds, reservation.Id);
+                metrics.Booking("seat_unavailable");
                 return Result.Failure<ReservationView>(ReservationErrors.SeatUnavailable);
             }
 
@@ -105,6 +110,9 @@ public sealed class HoldSeatsHandler(
             throw;
         }
 
+        metrics.Booking("created");
+        log.LogInformation("Reservation {ReservationId} created for {SeatCount} seats",
+            reservation.Id, command.SeatIds.Count);
         return Result.Success(ReservationView.From(reservation));
     }
 }

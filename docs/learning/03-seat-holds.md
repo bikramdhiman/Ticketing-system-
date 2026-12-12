@@ -11,10 +11,8 @@ dotnet run --project src/Services/EventCatalog
 ```powershell
 dotnet run --project src/Services/Booking
 ```
-Hold the first VIP seat (run it twice: the second try is refused with 409):
-```powershell
-$show = '22222222-0000-0000-0000-000000000001'; $seat = (Invoke-RestMethod "http://localhost:5002/events/$show/seats").sections[0].seats[0].seatId; Invoke-RestMethod -Method Post http://localhost:5003/bookings -Headers @{'X-Customer-Id'='asha'} -ContentType 'application/json' -Body (@{eventId=$show; seatIds=@($seat)} | ConvertTo-Json)
-```
+Since Day 7, booking needs a token: see the [Day 7 note](07-gateway-identity-observability.md) for how to get one and book.
+Booking the same seat a second time is refused with 409.
 
 ## Follow a booking
 Read [HoldSeats.cs](../../src/Services/Booking/Features/HoldSeats.cs) top to bottom:
@@ -57,7 +55,7 @@ aggregate. Queries just read.
   is not a guarantee.** The unique index on issued tickets (Day 6) is.
 - Nothing marks old reservations as expired; the saga timeout does that (Day 6).
 - Domain events are recorded but not published (added on Day 4).
-- `X-Customer-Id` is fake identity until the JWT (Day 7).
+- The customer came from an `X-Customer-Id` header that anyone could fake (replaced by a JWT on Day 7).
 
 ## Retrying a booking (added after Day 6)
 

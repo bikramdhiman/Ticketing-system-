@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Contracts\Ticketing.Contracts.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\ServiceDefaults\Ticketing.ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\SharedKernel\Ticketing.SharedKernel.csproj" />
   </ItemGroup>
 

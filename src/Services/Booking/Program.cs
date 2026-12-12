@@ -5,8 +5,10 @@ using Ticketing.Booking.Data;
 using Ticketing.Booking.Features;
 using Ticketing.Booking.Infrastructure;
 using Ticketing.Booking.Sagas;
+using Ticketing.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults("booking").AddTicketingAuthentication();
 
 builder.Services.AddDbContext<BookingDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("Booking")));
@@ -32,7 +34,6 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("Booking").Get<Bo
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<Program>());
 builder.Services.AddHostedService<ExpirySweeper>();
-builder.Services.AddHealthChecks();
 
 builder.Services.AddMassTransit(bus =>
 {
@@ -82,7 +83,9 @@ if (app.Environment.IsDevelopment())
     await scope.ServiceProvider.GetRequiredService<BookingDbContext>().Database.MigrateAsync();
 }
 
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapBookingEndpoints();
-app.MapHealthChecks("/health");
+app.MapServiceDefaults();
 
 app.Run();

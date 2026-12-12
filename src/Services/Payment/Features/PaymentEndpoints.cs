@@ -1,6 +1,7 @@
-using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Payment.Data;
+using Ticketing.ServiceDefaults;
 
 namespace Ticketing.Payment.Features;
 
@@ -14,10 +15,9 @@ public static class PaymentEndpoints
 {
     public static void MapPaymentEndpoints(this IEndpointRouteBuilder app) =>
         app.MapGet("/payments/{reservationId:guid}", async (
-            Guid reservationId, [FromHeader(Name = "X-Customer-Id")] string customerId,
-            PaymentDbContext db, CancellationToken ct) =>
+            Guid reservationId, ClaimsPrincipal user, PaymentDbContext db, CancellationToken ct) =>
         {
-            // Same stand-in identity as Booking until the gateway issues tokens.
+            var customerId = user.CustomerId();
             var payment = await db.Payments.AsNoTracking()
                 .SingleOrDefaultAsync(p => p.ReservationId == reservationId && p.CustomerId == customerId, ct);
             if (payment is null)
@@ -30,5 +30,5 @@ public static class PaymentEndpoints
 
             return Results.Ok(new PaymentView(payment.ReservationId, payment.Status.ToString(),
                 payment.AmountMinorUnits, payment.Currency, payment.FailureReason, ledger));
-        });
+        }).RequireAuthorization(Identity.CustomerPolicy);
 }

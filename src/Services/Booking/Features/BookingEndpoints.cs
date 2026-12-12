@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using Ticketing.Booking.Domain;
+using Ticketing.ServiceDefaults;
 using Ticketing.SharedKernel;
 
 namespace Ticketing.Booking.Features;
@@ -9,24 +11,15 @@ public sealed record HoldSeatsRequest(Guid EventId, List<Guid>? SeatIds);
 
 public static class BookingEndpoints
 {
-    // TEMPORARY and not secure: anyone can claim to be anyone. Day 7 takes the customer from a JWT.
-    private const string CustomerHeader = "X-Customer-Id";
-
     public static void MapBookingEndpoints(this IEndpointRouteBuilder app)
     {
-        var bookings = app.MapGroup("/bookings").AddEndpointFilter(async (context, next) =>
-        {
-            var customer = context.HttpContext.Request.Headers[CustomerHeader].ToString();
-            return string.IsNullOrWhiteSpace(customer) || customer.Length > 100
-                ? Results.BadRequest(new Error("customer.missing", $"Send a {CustomerHeader} header"))
-                : await next(context);
-        });
+        var bookings = app.MapGroup("/bookings").RequireAuthorization(Identity.CustomerPolicy);
 
         bookings.MapPost("/", async (HoldSeatsRequest request,
-            [FromHeader(Name = CustomerHeader)] string customerId,
+            ClaimsPrincipal user,
             [FromHeader(Name = "Idempotency-Key")] string? key, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new HoldSeatsCommand(request.EventId, customerId, request.SeatIds ?? [],
+            var result = await sender.Send(new HoldSeatsCommand(request.EventId, user.CustomerId(), request.SeatIds ?? [],
                 string.IsNullOrWhiteSpace(key) ? null : key), ct);
             return result.IsSuccess
                 ? Results.Created($"/bookings/{result.Value.Id}", result.Value)
@@ -34,16 +27,16 @@ public static class BookingEndpoints
         });
 
         bookings.MapGet("/{id:guid}", async (Guid id,
-            [FromHeader(Name = CustomerHeader)] string customerId, ISender sender, CancellationToken ct) =>
+            ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new GetReservationQuery(id, customerId), ct);
+            var result = await sender.Send(new GetReservationQuery(id, user.CustomerId()), ct);
             return result.IsSuccess ? Results.Ok(result.Value) : Problem(result.Error!);
         });
 
         bookings.MapDelete("/{id:guid}", async (Guid id,
-            [FromHeader(Name = CustomerHeader)] string customerId, ISender sender, CancellationToken ct) =>
+            ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new CancelReservationCommand(id, customerId), ct);
+            var result = await sender.Send(new CancelReservationCommand(id, user.CustomerId()), ct);
             return result.IsSuccess ? Results.NoContent() : Problem(result.Error!);
         });
     }

@@ -10,7 +10,8 @@ namespace Ticketing.Booking.Sagas;
 /// The decisive step. Tickets and the Confirmed status are saved in one transaction. If two reservations race
 /// for a seat, the unique index fails one save; its retry then sees the seat as sold.
 /// </summary>
-public sealed class IssueTicketsConsumer(BookingDbContext db, SeatHolds holds, TimeProvider time)
+public sealed class IssueTicketsConsumer(
+    BookingDbContext db, SeatHolds holds, TimeProvider time, ILogger<IssueTicketsConsumer> log)
     : IConsumer<IssueTickets>
 {
     public async Task Consume(ConsumeContext<IssueTickets> context)
@@ -32,6 +33,7 @@ public sealed class IssueTicketsConsumer(BookingDbContext db, SeatHolds holds, T
             if (await db.Tickets.AnyAsync(t => t.EventId == reservation.EventId && seatIds.Contains(t.SeatId), ct))
             {
                 reservation.Reject();
+                log.LogWarning("Reservation {ReservationId} rejected: a seat was already sold", id);
                 await context.Publish(new TicketsRejected(id, "a seat was already sold"));
             }
             else
@@ -45,6 +47,7 @@ public sealed class IssueTicketsConsumer(BookingDbContext db, SeatHolds holds, T
                     IssuedAt = time.GetUtcNow()
                 }));
                 reservation.Confirm();
+                log.LogInformation("Issuing {SeatCount} tickets for {ReservationId}", seatIds.Count, id);
                 await context.Publish(new TicketsIssued(id));
             }
 

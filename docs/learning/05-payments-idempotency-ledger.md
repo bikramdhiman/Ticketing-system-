@@ -92,6 +92,6 @@ Invoke-RestMethod http://localhost:5006/behaviour -Method Put -ContentType appli
 ```
 
 Book a seat, then compare `http://localhost:5006/charges` with `GET /payments/{reservationId}` (send the same
-`X-Customer-Id` header). You should find one charge and a `Succeeded` payment. Also try `declineRate` and
+sign-in token, see the [Day 7 note](07-gateway-identity-observability.md)). You should find one charge and a `Succeeded` payment. Also try `declineRate` and
 `errorRate`. Then change the key in `ChargePaymentConsumer` to `Guid.NewGuid()` and run the tests: which one fails,
 and why?

@@ -3,11 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Payment.Data;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
+using Ticketing.ServiceDefaults;
 
 namespace Ticketing.Payment.Consumers;
 
 /// <summary>Step two: ask the provider, then save the result, the ledger lines and the event together.</summary>
-public sealed class ChargePaymentConsumer(PaymentDbContext db, PspClient psp, TimeProvider clock)
+public sealed class ChargePaymentConsumer(
+    PaymentDbContext db, PspClient psp, TimeProvider clock, TicketingMetrics metrics,
+    ILogger<ChargePaymentConsumer> log)
     : IConsumer<ChargePayment>
 {
     public async Task Consume(ConsumeContext<ChargePayment> context)
@@ -21,5 +24,8 @@ public sealed class ChargePaymentConsumer(PaymentDbContext db, PspClient psp, Ti
             payment.AmountMinorUnits, payment.Currency, context.CancellationToken);
 
         await db.SettleAsync(payment, charge.Succeeded, charge.ChargeId, charge.DeclineReason, context, clock.GetUtcNow());
+        metrics.Payment(charge.Succeeded ? "succeeded" : "failed");
+        log.LogInformation("Payment for {ReservationId} settled by reply: {Status}",
+            payment.ReservationId, payment.Status);
     }
 }

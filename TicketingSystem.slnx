@@ -4,6 +4,9 @@
   <Folder Name="/src/BuildingBlocks/Contracts/">
     <Project Path="src/BuildingBlocks/Contracts/Ticketing.Contracts.csproj" />
   </Folder>
+  <Folder Name="/src/BuildingBlocks/ServiceDefaults/">
+    <Project Path="src/BuildingBlocks/ServiceDefaults/Ticketing.ServiceDefaults.csproj" />
+  </Folder>
   <Folder Name="/src/BuildingBlocks/SharedKernel/">
     <Project Path="src/BuildingBlocks/SharedKernel/Ticketing.SharedKernel.csproj" />
   </Folder>

@@ -1,12 +1,13 @@
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.FakePsp;
+using Ticketing.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults("fake-psp");
 builder.Services.AddSingleton(new PspStore(
     builder.Configuration.GetSection("Psp").Get<PspBehaviour>() ?? new PspBehaviour()));
 builder.Services.AddHttpClient(Webhooks.ClientName);
 builder.Services.AddSingleton<Webhooks>();
-builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
@@ -51,6 +52,6 @@ app.MapPost("/refunds", (
 app.MapGet("/charges", (PspStore psp) => psp.Charges);
 app.MapGet("/refunds", (PspStore psp) => psp.Refunds);
 app.MapPut("/behaviour", (PspBehaviour behaviour, PspStore psp) => psp.Behaviour = behaviour);
-app.MapHealthChecks("/health");
+app.MapServiceDefaults();
 
 app.Run();

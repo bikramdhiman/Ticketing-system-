@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Features;
@@ -14,6 +15,7 @@ using Ticketing.Booking.Sagas;
 using Ticketing.Contracts;
 using Ticketing.EventCatalog.Data;
 using Ticketing.EventCatalog.Features;
+using Ticketing.ServiceDefaults;
 
 namespace Ticketing.IntegrationTests;
 
@@ -97,9 +99,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
 
     private HttpClient As(string customer)
     {
-        var client = api.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Customer-Id", customer);
-        return client;
+        return api.CreateClient().SignIn(api.Services, customer);
     }
 
     private static Task<HttpResponseMessage> Hold(HttpClient client, IEnumerable<Guid> seats, Guid? show = null) =>
@@ -268,6 +268,23 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
     }
 
     [Fact]
+    public async Task A_claimed_name_or_a_forged_token_is_not_believed()
+    {
+        var seat = await FreshSeats(1);
+        var claimed = api.CreateClient();
+        claimed.DefaultRequestHeaders.Add("X-Customer-Id", "asha");
+
+        var forger = api.CreateClient();
+        var otherKey = new ConfigurationBuilder().AddInMemoryCollection(
+            [new("Jwt:DevSigningKey", "some-other-key-that-the-service-does-not-trust")]).Build();
+        forger.DefaultRequestHeaders.Authorization =
+            new("Bearer", Identity.CreateToken(otherKey, "asha", TimeSpan.FromMinutes(5)));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Hold(claimed, seat)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Hold(forger, seat)).StatusCode);
+    }
+
+    [Fact]
     public async Task Bad_requests_are_rejected()
     {
         var buyer = As("asha");
@@ -279,7 +296,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         Assert.Equal(HttpStatusCode.BadRequest, (await Hold(buyer, [seat, seat])).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Hold(buyer, [Guid.NewGuid()])).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Hold(buyer, [seat], Guid.NewGuid())).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Hold(api.CreateClient(), [seat])).StatusCode); // no customer
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Hold(api.CreateClient(), [seat])).StatusCode); // no token
     }
 
     [Fact]
@@ -288,8 +305,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         var offline = api.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services
             .AddHttpClient<CatalogClient>()
             .ConfigurePrimaryHttpMessageHandler(() => new Unreachable())));
-        var client = offline.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Customer-Id", "asha");
+        var client = offline.CreateClient().SignIn(offline.Services, "asha");
 
         var response = await Hold(client, [Guid.NewGuid()]);
 
@@ -434,8 +450,7 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         try
         {
             var map = await offline.Catalog.CreateClient().GetFromJsonAsync<SeatMap>($"/events/{Show}/seats");
-            var client = offline.CreateClient();
-            client.DefaultRequestHeaders.Add("X-Customer-Id", "asha");
+            var client = offline.CreateClient().SignIn(offline.Services, "asha");
 
             var response = await Hold(client, [map!.Sections[0].Seats[0].SeatId]);
 

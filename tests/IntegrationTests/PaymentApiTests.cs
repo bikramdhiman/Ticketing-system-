@@ -161,8 +161,7 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
         await TestBroker.Eventually(() => Task.FromResult(api.Succeeded.Any(e => e.ReservationId == id)),
             "PaymentSucceeded");
 
-        var client = api.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Customer-Id", "asha");
+        var client = api.CreateClient().SignIn(api.Services, "asha");
         var view = await client.GetFromJsonAsync<PaymentView>($"/payments/{id}");
         Assert.Equal("Succeeded", view!.Status);
         Assert.Equal(2, view.Ledger.Count);

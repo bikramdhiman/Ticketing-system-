@@ -25,7 +25,7 @@ The tests need the infrastructure running:
 dotnet test
 ```
 
-To book and pay for a seat, run these four, each in its own terminal:
+To book and pay for a seat, run these six, each in its own terminal:
 
 ```powershell
 dotnet run --project src/Services/EventCatalog
@@ -43,11 +43,22 @@ dotnet run --project src/Services/Payment
 dotnet run --project src/Services/FakePsp
 ```
 
+```powershell
+dotnet run --project src/Services/Notification
+```
+
+```powershell
+dotnet run --project src/Gateway
+```
+
+Clients talk to the gateway on port 5000. The [Day 7 note](docs/learning/07-gateway-identity-observability.md) shows how
+to sign in and book.
+
 ## Services
 
 | Service | Port | Job |
 |---|---|---|
-| Gateway | 5000 | Routing, auth, rate limiting, waiting room |
+| Gateway | 5000 | Routing, sign-in (development only), rate limiting; waiting room later |
 | EventCatalog | 5002 | Events, venues, seat maps |
 | Booking | 5003 | Seat holds, reservation saga, tickets |
 | Payment | 5004 | Charges, refunds, ledger |
@@ -81,3 +92,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 4: messages, outbox and the saga](docs/learning/04-messaging-outbox-saga.md)
 - [Day 5: payments, idempotency and the ledger](docs/learning/05-payments-idempotency-ledger.md)
 - [Day 6: tickets, refunds, timeouts and webhooks](docs/learning/06-finishing-the-purchase.md)
+- [Day 7: gateway, identity, email and observability](docs/learning/07-gateway-identity-observability.md)

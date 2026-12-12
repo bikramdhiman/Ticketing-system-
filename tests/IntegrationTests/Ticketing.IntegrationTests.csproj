@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Gateway\Ticketing.Gateway.csproj" />
+    <ProjectReference Include="..\..\src\Services\Notification\Ticketing.Notification.csproj" />
     <ProjectReference Include="..\..\src\Services\EventCatalog\Ticketing.EventCatalog.csproj" />
     <ProjectReference Include="..\..\src\Services\Booking\Ticketing.Booking.csproj" />
     <ProjectReference Include="..\..\src\Services\Payment\Ticketing.Payment.csproj" />

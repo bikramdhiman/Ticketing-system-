@@ -1,13 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.EventCatalog.Data;
 using Ticketing.EventCatalog.Features;
+using Ticketing.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults("event-catalog");
 
 builder.Services.AddDbContext<CatalogDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("Catalog")));
 builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<Program>());
-builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
@@ -22,6 +23,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapEventEndpoints();
-app.MapHealthChecks("/health");
+app.MapServiceDefaults();
 
 app.Run();

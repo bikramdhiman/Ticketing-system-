@@ -5,8 +5,10 @@ using Ticketing.Payment.Consumers;
 using Ticketing.Payment.Data;
 using Ticketing.Payment.Features;
 using Ticketing.Payment.Infrastructure;
+using Ticketing.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults("payment").AddTicketingAuthentication();
 
 builder.Services.AddDbContext<PaymentDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("Payment")));
@@ -18,7 +20,6 @@ builder.Services.AddHttpClient<PspClient>(client =>
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddHealthChecks();
 
 builder.Services.AddMassTransit(bus =>
 {
@@ -63,8 +64,10 @@ if (app.Environment.IsDevelopment())
     await scope.ServiceProvider.GetRequiredService<PaymentDbContext>().Database.MigrateAsync();
 }
 
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapPaymentEndpoints();
 app.MapPspWebhook();
-app.MapHealthChecks("/health");
+app.MapServiceDefaults();
 
 app.Run();
