@@ -71,7 +71,7 @@ line to its trace. For plain text while reading, set the environment variable `L
 - Rate limits are counted inside one gateway process, and someone with many names gets many allowances.
 - The services can still be reached directly, which skips the rate limit. A network rule would stop that.
 - `/health` and `/metrics` are open.
-- A crash between sending an email and remembering it sends it twice.
+- A crash in the middle of sending an email can send it twice: the "sending" note runs out after two minutes and a retry sends it again.
 - No Prometheus server or dashboard or alert is set up; only the endpoints exist.
 
 ## Interview questions

@@ -34,6 +34,11 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
     /// <summary>Set to make seat holds run out quickly.</summary>
     public TimeSpan? HoldDuration { get; init; }
 
+    /// <summary>Reach the broker, and Redis, some other way, for example through a FaultProxy.</summary>
+    public string? BrokerAddress { get; init; }
+
+    public string? RedisAddress { get; init; }
+
     /// <summary>Set to point at a broker address of your own, for example one where nothing listens.</summary>
     public string? RabbitMqAddress { get; init; }
 
@@ -46,13 +51,13 @@ public sealed class BookingApi : WebApplicationFactory<BookingDbContext>, IAsync
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Booking", Sql);
         builder.UseSetting("ConnectionStrings:Redis",
-            Environment.GetEnvironmentVariable("TEST_REDIS_CONNECTION") ?? "127.0.0.1:6379");
+            RedisAddress ?? Environment.GetEnvironmentVariable("TEST_REDIS_CONNECTION") ?? "127.0.0.1:6379");
         // A key space of its own, so holds from the running app or an earlier run cannot interfere.
         builder.UseSetting("Booking:HoldKeyPrefix", _database);
         builder.UseSetting("Booking:ExpirySweepInterval", "00:00:00.300");
         if (HoldDuration is { } hold)
             builder.UseSetting("Booking:HoldDuration", hold.ToString());
-        builder.UseSetting("ConnectionStrings:RabbitMq", RabbitMqAddress ?? TestBroker.ConnectionString(VirtualHost));
+        builder.UseSetting("ConnectionStrings:RabbitMq", RabbitMqAddress ?? TestBroker.ConnectionString(VirtualHost, BrokerAddress));
         builder.ConfigureTestServices(services =>
         {
             services.AddHttpClient<CatalogClient>()

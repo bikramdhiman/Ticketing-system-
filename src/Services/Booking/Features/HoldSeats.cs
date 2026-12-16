@@ -1,6 +1,7 @@
 using MassTransit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using StackExchange.Redis;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure;
@@ -35,8 +36,15 @@ public sealed class HoldSeatsHandler(
             return Result.Failure<ReservationView>(ReservationErrors.KeyTooLong);
 
         var attempt = Guid.NewGuid();
-        if (!await holds.TryStartRequestAsync(command.CustomerId, key, attempt, RequestMarker))
-            return Result.Failure<ReservationView>(ReservationErrors.InProgress);
+        try
+        {
+            if (!await holds.TryStartRequestAsync(command.CustomerId, key, attempt, RequestMarker))
+                return Result.Failure<ReservationView>(ReservationErrors.InProgress);
+        }
+        catch (RedisException exception)
+        {
+            return HoldsDown(exception);
+        }
         try
         {
             // A retry gets the booking it already made, as it is now. Nothing is held or charged again.
@@ -81,7 +89,17 @@ public sealed class HoldSeatsHandler(
         var reservation = created.Value;
 
         // 2. Claim the seats before writing anything: losers are turned away without touching SQL.
-        if (!await holds.TryHoldAsync(command.EventId, command.SeatIds, reservation.Id, options.HoldDuration))
+        //    Without Redis nobody can be admitted safely, so say so at once instead of waiting.
+        bool won;
+        try
+        {
+            won = await holds.TryHoldAsync(command.EventId, command.SeatIds, reservation.Id, options.HoldDuration);
+        }
+        catch (RedisException exception)
+        {
+            return HoldsDown(exception);
+        }
+        if (!won)
         {
             metrics.Booking("seat_unavailable");
             return Result.Failure<ReservationView>(ReservationErrors.SeatUnavailable);
@@ -95,7 +113,7 @@ public sealed class HoldSeatsHandler(
             if (await db.Tickets.AnyAsync(
                     t => t.EventId == command.EventId && command.SeatIds.Contains(t.SeatId), ct))
             {
-                await holds.ReleaseAsync(command.EventId, command.SeatIds, reservation.Id);
+                await holds.TryReleaseAsync(command.EventId, command.SeatIds, reservation.Id);
                 metrics.Booking("seat_unavailable");
                 return Result.Failure<ReservationView>(ReservationErrors.SeatUnavailable);
             }
@@ -106,7 +124,8 @@ public sealed class HoldSeatsHandler(
         }
         catch
         {
-            await holds.ReleaseAsync(command.EventId, command.SeatIds, reservation.Id);
+            // Must not hide the real failure; a hold that is not released runs out by itself.
+            await holds.TryReleaseAsync(command.EventId, command.SeatIds, reservation.Id);
             throw;
         }
 
@@ -114,5 +133,12 @@ public sealed class HoldSeatsHandler(
         log.LogInformation("Reservation {ReservationId} created for {SeatCount} seats",
             reservation.Id, command.SeatIds.Count);
         return Result.Success(ReservationView.From(reservation));
+    }
+
+    private Result<ReservationView> HoldsDown(RedisException exception)
+    {
+        log.LogError(exception, "Redis is not available, so no seat can be held");
+        metrics.Booking("holds_unavailable");
+        return Result.Failure<ReservationView>(ReservationErrors.HoldsUnavailable);
     }
 }

@@ -18,6 +18,7 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 {
     var options = ConfigurationOptions.Parse(builder.Configuration.GetConnectionString("Redis")!);
     options.AbortOnConnectFail = false; // start even if Redis is down, and keep trying
+    options.BacklogPolicy = BacklogPolicy.FailFast; // while it is down, fail at once instead of queueing for seconds
     return ConnectionMultiplexer.Connect(options);
 });
 builder.Services.AddSingleton(services => new SeatHolds(

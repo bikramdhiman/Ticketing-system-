@@ -19,7 +19,11 @@ public static class TestBroker
         DefaultRequestHeaders = { Authorization = new("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("guest:guest"))) }
     };
 
-    public static string ConnectionString(string virtualHost) => $"{Address}{virtualHost}";
+    public static string BrokerAddress => Address;
+
+    /// <summary>Pass another address to reach the broker some other way, for example through a FaultProxy.</summary>
+    public static string ConnectionString(string virtualHost, string? address = null) =>
+        $"{address ?? Address}{virtualHost}";
 
     public static async Task CreateAsync(string virtualHost)
     {

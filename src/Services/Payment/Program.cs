@@ -20,6 +20,7 @@ builder.Services.AddHttpClient<PspClient>(client =>
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHostedService<PaymentReconciler>();
 
 builder.Services.AddMassTransit(bus =>
 {

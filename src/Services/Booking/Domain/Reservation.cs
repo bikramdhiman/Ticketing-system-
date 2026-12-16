@@ -33,6 +33,7 @@ public static class ReservationErrors
     public static readonly Error NotFound = new("reservation.not_found", "No such reservation");
     public static readonly Error NotPending = new("reservation.not_pending", "Only a pending reservation can be cancelled");
     public static readonly Error Conflict = new("reservation.conflict", "The reservation changed meanwhile, reload and retry");
+    public static readonly Error HoldsUnavailable = new("holds.unavailable", "Seats cannot be held right now, try again");
     public const int MaxKeyLength = 100;
 
     public static readonly Error KeyTooLong = new("request.key_too_long", $"An Idempotency-Key has at most {MaxKeyLength} characters");

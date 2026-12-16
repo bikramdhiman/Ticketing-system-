@@ -10,7 +10,8 @@ namespace Ticketing.Booking.Features;
 
 public sealed record CancelReservationCommand(Guid ReservationId, string CustomerId) : IRequest<Result>;
 
-public sealed class CancelReservationHandler(BookingDbContext db, SeatHolds holds, IPublishEndpoint bus)
+public sealed class CancelReservationHandler(
+    BookingDbContext db, SeatHolds holds, IPublishEndpoint bus, ILogger<CancelReservationHandler> log)
     : IRequestHandler<CancelReservationCommand, Result>
 {
     public async Task<Result> Handle(CancelReservationCommand command, CancellationToken ct)
@@ -36,8 +37,10 @@ public sealed class CancelReservationHandler(BookingDbContext db, SeatHolds hold
             return Result.Failure(ReservationErrors.Conflict);
         }
 
-        // Release only after the cancellation is durable.
-        await holds.ReleaseAsync(reservation.EventId, reservation.Seats.Select(s => s.SeatId), reservation.Id);
+        // Release only after the cancellation is durable. If Redis is down the cancellation still stands
+        // and the hold runs out by itself.
+        if (!await holds.TryReleaseAsync(reservation.EventId, reservation.Seats.Select(s => s.SeatId), reservation.Id))
+            log.LogWarning("Reservation {ReservationId} cancelled, but its hold could not be released", reservation.Id);
         return Result.Success();
     }
 }

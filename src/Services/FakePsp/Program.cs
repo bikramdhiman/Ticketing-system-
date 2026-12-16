@@ -35,6 +35,14 @@ app.MapPost("/charges", async (
         : Results.Ok(charge);
 });
 
+// Asked by Payment's reconciliation: "did you ever charge for this reference?"
+app.MapGet("/charges/by-reference/{reference}", (string reference, PspStore psp) =>
+    PspBehaviour.Happens(psp.Behaviour.ErrorRate)
+        ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+        : psp.Charges.FirstOrDefault(c => c.Reference == reference) is { } charge
+            ? Results.Ok(charge)
+            : Results.NotFound());
+
 app.MapPost("/refunds", (
     RefundRequest request, [FromHeader(Name = "Idempotency-Key")] string? key, PspStore psp) =>
 {

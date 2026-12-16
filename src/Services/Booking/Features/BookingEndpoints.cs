@@ -45,7 +45,7 @@ public static class BookingEndpoints
     {
         var status =
             error == ReservationErrors.NotFound || error == ReservationErrors.EventNotFound ? 404
-            : error == ReservationErrors.CatalogUnavailable ? 503
+            : error == ReservationErrors.CatalogUnavailable || error == ReservationErrors.HoldsUnavailable ? 503
             : error == ReservationErrors.SeatUnavailable || error == ReservationErrors.NotPending
               || error == ReservationErrors.Conflict || error == ReservationErrors.InProgress ? 409
             : error == ReservationErrors.KeyReused ? 422

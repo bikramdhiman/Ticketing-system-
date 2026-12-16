@@ -21,13 +21,19 @@ public class PurchaseSystem : IAsyncLifetime
 
     public PurchaseSystem() : this(null) { }
 
-    protected PurchaseSystem(TimeSpan? holdDuration)
+    protected PurchaseSystem(TimeSpan? holdDuration, FaultProxy? broker = null, FaultProxy? redis = null)
     {
-        Booking = new BookingApi { HoldDuration = holdDuration };
-        Payment = new PaymentApi { SharedVirtualHost = Booking.VirtualHost };
+        Booking = new BookingApi
+        {
+            HoldDuration = holdDuration, BrokerAddress = broker?.BrokerAddress, RedisAddress = redis?.RedisAddress
+        };
+        Payment = new PaymentApi { SharedVirtualHost = Booking.VirtualHost, BrokerAddress = broker?.BrokerAddress };
     }
 
     public static PurchaseSystem WithShortHolds(TimeSpan hold) => new(hold);
+
+    /// <summary>Booking and Payment reach the broker and Redis through proxies that a test can cut.</summary>
+    public static PurchaseSystem Through(FaultProxy? broker, FaultProxy? redis) => new(null, broker, redis);
 
     public BookingApi Booking { get; }
     public PaymentApi Payment { get; }

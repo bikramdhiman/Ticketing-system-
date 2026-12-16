@@ -30,6 +30,19 @@ public sealed class PspClient(HttpClient http)
             : throw new InvalidOperationException($"Unexpected answer from the provider: {charge?.Status ?? "empty"}");
     }
 
+    /// <summary>
+    /// What the provider has for this reference, or null if it never charged. Throws if it cannot answer:
+    /// "no answer" must never be read as "no charge".
+    /// </summary>
+    public async Task<PspCharge?> FindChargeAsync(string reference, CancellationToken ct)
+    {
+        using var response = await http.GetAsync($"charges/by-reference/{Uri.EscapeDataString(reference)}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<PspCharge>(ct);
+    }
+
     public async Task RefundAsync(string idempotencyKey, string chargeId, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "refunds")

@@ -43,7 +43,7 @@ and Redis. Passing in both is worth more than passing in one.
 
 ## Not covered
 - No load test yet (k6, later), so nothing here says how fast it is.
-- No test stops RabbitMQ, SQL or Redis in the middle of a purchase.
+- Outage tests came on Day 9 ([note](09-failure-and-recovery.md)).
 - No deployment: CI only builds and tests.
 
 ## Interview questions

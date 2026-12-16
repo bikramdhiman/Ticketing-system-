@@ -46,6 +46,23 @@ public sealed class SeatHolds(IConnectionMultiplexer redis, string keyPrefix)
         return (int)result;
     }
 
+    /// <summary>
+    /// For clean-up after the real work is saved. If Redis is down the hold simply runs out by itself, and the
+    /// SQL tables, not Redis, decide who owns a seat. Returns false when the release did not happen.
+    /// </summary>
+    public async Task<bool> TryReleaseAsync(Guid eventId, IEnumerable<Guid> seatIds, Guid holderId)
+    {
+        try
+        {
+            await ReleaseAsync(eventId, seatIds, holderId);
+            return true;
+        }
+        catch (RedisException)
+        {
+            return false;
+        }
+    }
+
     // A marker saying "this request is being worked on", so a double click is not mistaken for a rival buyer.
     // The same two scripts, on one key. The customer's length keeps "a:b" + "c" apart from "a" + "b:c".
     public async Task<bool> TryStartRequestAsync(string customerId, string requestKey, Guid holderId, TimeSpan ttl)
@@ -55,9 +72,18 @@ public sealed class SeatHolds(IConnectionMultiplexer redis, string keyPrefix)
         return (int)result == 1;
     }
 
-    public Task FinishRequestAsync(string customerId, string requestKey, Guid holderId) =>
-        redis.GetDatabase().ScriptEvaluateAsync(
-            Release, [Request(customerId, requestKey)], [holderId.ToString()]);
+    public async Task FinishRequestAsync(string customerId, string requestKey, Guid holderId)
+    {
+        try
+        {
+            await redis.GetDatabase().ScriptEvaluateAsync(
+                Release, [Request(customerId, requestKey)], [holderId.ToString()]);
+        }
+        catch (RedisException)
+        {
+            // The marker expires by itself.
+        }
+    }
 
     private RedisKey Request(string customerId, string requestKey) =>
         $"{keyPrefix}:request:{customerId.Length}:{customerId}:{requestKey}";

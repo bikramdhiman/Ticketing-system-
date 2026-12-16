@@ -53,7 +53,8 @@ public sealed class IssueTicketsConsumer(
 
             // Sold seats are now guarded by the Tickets table, so the temporary holds can go.
             await db.SaveChangesAsync(ct);
-            await holds.ReleaseAsync(reservation.EventId, seatIds, id);
+            // Only clean-up: the Tickets table now guards these seats, so Redis being down must not hold tickets back.
+            await holds.TryReleaseAsync(reservation.EventId, seatIds, id);
             return;
         }
 

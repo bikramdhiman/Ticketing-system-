@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Contracts;
 using Ticketing.FakePsp;
@@ -32,6 +33,16 @@ public sealed class ProviderApi(Func<HttpMessageHandler> merchant) : WebApplicat
     }
 }
 
+/// <summary>While Down is true, every save to the database fails.</summary>
+public sealed class SaveOutage : SaveChangesInterceptor
+{
+    public volatile bool Down;
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default) =>
+        Down ? throw new DbUpdateException("simulated database outage") : base.SavingChangesAsync(eventData, result, ct);
+}
+
 /// <summary>The real Payment service calling the fake provider, with a throwaway database and virtual host.</summary>
 public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetime
 {
@@ -41,6 +52,15 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
     public string? SharedVirtualHost { get; init; }
 
     public string VirtualHost => SharedVirtualHost ?? _database;
+
+    /// <summary>Reach the broker some other way, for example through a FaultProxy.</summary>
+    public string? BrokerAddress { get; init; }
+
+    /// <summary>How long a payment may stay pending before the reconciler checks on it. Long: off.</summary>
+    public TimeSpan ReconcileAfter { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Make every save fail, as if SQL Server were down.</summary>
+    public SaveOutage Outage { get; } = new();
 
     private ProviderApi? _provider;
 
@@ -62,7 +82,9 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Payment", Sql);
-        builder.UseSetting("ConnectionStrings:RabbitMq", TestBroker.ConnectionString(VirtualHost));
+        builder.UseSetting("ConnectionStrings:RabbitMq", TestBroker.ConnectionString(VirtualHost, BrokerAddress));
+        builder.UseSetting("Payment:ReconcileAfter", ReconcileAfter.ToString());
+        builder.UseSetting("Payment:ReconcileEvery", "00:00:00.500");
         for (var i = 0; i < 3; i++)
             builder.UseSetting($"Payment:RetryDelaysMs:{i}", "200");
         builder.ConfigureTestServices(services =>
@@ -70,6 +92,7 @@ public class PaymentApi : WebApplicationFactory<PaymentDbContext>, IAsyncLifetim
             services.AddHttpClient<PspClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => Provider.Server.CreateHandler());
             services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
+            services.ConfigureDbContext<PaymentDbContext>(options => options.AddInterceptors(Outage));
         });
     }
 
@@ -227,6 +250,22 @@ public sealed class PaymentApiTests : IClassFixture<PaymentApi>
         Assert.Equal(PaymentStatus.Pending, (await api.PaymentFor(id))!.Status); // unknown is not the same as failed
         Assert.Empty(await api.LedgerFor(id));
         Assert.DoesNotContain(api.Failed, e => e.ReservationId == id);
+    }
+
+    [Fact]
+    public async Task A_message_that_can_never_work_is_parked_and_does_not_block_the_rest()
+    {
+        var poison = Guid.NewGuid(); // a payment that does not exist
+        var queue = await api.Services.GetRequiredService<IBus>().GetSendEndpoint(new Uri("queue:charge-payment"));
+        await queue.Send(new Ticketing.Payment.Consumers.ChargePayment(poison));
+        var id = Guid.NewGuid();
+
+        await Send(Request(id));
+
+        await api.Settled(id, PaymentStatus.Succeeded);
+        await TestBroker.Eventually(
+            async () => (await TestBroker.PeekAsync(api.VirtualHost, "charge-payment_error")).Contains(poison.ToString()),
+            "the bad message in the error queue");
     }
 
     private async Task<HttpStatusCode> Notify(object notice, string secret = "dev-only-webhook-secret")

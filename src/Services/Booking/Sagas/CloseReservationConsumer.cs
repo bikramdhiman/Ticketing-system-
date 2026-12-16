@@ -21,6 +21,6 @@ public sealed class CloseReservationConsumer(
         await db.SaveChangesAsync(context.CancellationToken);
         log.LogInformation("Reservation {ReservationId} closed as {Status}", reservation.Id, reservation.Status);
 
-        await holds.ReleaseAsync(reservation.EventId, reservation.Seats.Select(s => s.SeatId), reservation.Id);
+        await holds.TryReleaseAsync(reservation.EventId, reservation.Seats.Select(s => s.SeatId), reservation.Id);
     }
 }
