@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\BuildingBlocks\SharedKernel\Ticketing.SharedKernel.csproj" />
     <ProjectReference Include="..\..\src\Services\Payment\Ticketing.Payment.csproj" />
+    <ProjectReference Include="..\..\src\Services\Assistant\Ticketing.Assistant.csproj" />
   </ItemGroup>
 
 </Project>

@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\Services\EventCatalog\Ticketing.EventCatalog.csproj" />
     <ProjectReference Include="..\..\src\Services\Booking\Ticketing.Booking.csproj" />
     <ProjectReference Include="..\..\src\Services\Payment\Ticketing.Payment.csproj" />
+    <ProjectReference Include="..\..\src\Services\Assistant\Ticketing.Assistant.csproj" />
     <ProjectReference Include="..\..\src\Services\FakePsp\Ticketing.FakePsp.csproj" />
   </ItemGroup>
 

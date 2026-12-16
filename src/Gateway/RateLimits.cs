@@ -15,6 +15,9 @@ public static class RateLimits
     /// <summary>Much tighter, for making bookings: nobody books many times in a few seconds by hand.</summary>
     public const string PerBuyer = "per-buyer";
 
+    /// <summary>Every chat message is a paid call to a language model, so it is limited tighter than browsing.</summary>
+    public const string PerAssistant = "per-assistant";
+
     public static IServiceCollection AddRateLimits(this IServiceCollection services) =>
         services.AddRateLimiter(limiter =>
         {
@@ -29,6 +32,7 @@ public static class RateLimits
             };
             limiter.AddPolicy(PerCaller, context => Window(context, "RateLimits:PerCaller", 100));
             limiter.AddPolicy(PerBuyer, context => Window(context, "RateLimits:PerBuyer", 5));
+            limiter.AddPolicy(PerAssistant, context => Window(context, "RateLimits:PerAssistant", 10));
         });
 
     private static int WindowSeconds(IConfiguration configuration) =>

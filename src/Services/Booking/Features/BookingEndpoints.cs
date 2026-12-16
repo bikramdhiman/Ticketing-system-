@@ -9,6 +9,8 @@ namespace Ticketing.Booking.Features;
 
 public sealed record HoldSeatsRequest(Guid EventId, List<Guid>? SeatIds);
 
+public sealed record UnavailableSeats(IReadOnlyList<Guid> SeatIds);
+
 public static class BookingEndpoints
 {
     public static void MapBookingEndpoints(this IEndpointRouteBuilder app)
@@ -25,6 +27,9 @@ public static class BookingEndpoints
                 ? Results.Created($"/bookings/{result.Value.Id}", result.Value)
                 : Problem(result.Error!);
         });
+
+        bookings.MapGet("/events/{eventId:guid}/unavailable", async (Guid eventId, ISender sender, CancellationToken ct) =>
+            Results.Ok(new UnavailableSeats(await sender.Send(new GetUnavailableSeatsQuery(eventId), ct))));
 
         bookings.MapGet("/{id:guid}", async (Guid id,
             ClaimsPrincipal user, ISender sender, CancellationToken ct) =>

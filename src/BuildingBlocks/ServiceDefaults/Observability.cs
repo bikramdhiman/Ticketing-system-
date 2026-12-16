@@ -27,6 +27,7 @@ public static class Observability
                 .AddHttpClientInstrumentation()
                 .AddSqlClientInstrumentation()
                 .AddSource("MassTransit")
+                .AddSource("Experimental.Microsoft.Extensions.AI") // one span per call to the language model
                 .AddProcessor(new DropBackgroundQueries()))
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()

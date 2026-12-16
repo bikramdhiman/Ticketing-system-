@@ -97,3 +97,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 7: gateway, identity, email and observability](docs/learning/07-gateway-identity-observability.md)
 - [Day 8: testing and CI](docs/learning/08-testing-and-ci.md)
 - [Day 9: failure and recovery](docs/learning/09-failure-and-recovery.md)
+- [Day 10: the booking assistant](docs/learning/10-booking-assistant.md)

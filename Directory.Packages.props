@@ -17,6 +17,9 @@
     <PackageVersion Include="MailKit" Version="4.18.2" />
     <!-- Pulled in by the JWT library; its own choice (10.0.2) has a known vulnerability. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- AI: Microsoft Agent Framework (agents and tool calling) and Anthropic's SDK for Claude -->
+    <PackageVersion Include="Microsoft.Agents.AI" Version="1.29.0" />
+    <PackageVersion Include="Anthropic" Version="13.21.0" />
     <!-- Observability -->
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />

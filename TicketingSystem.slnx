@@ -14,6 +14,9 @@
     <Project Path="src/Gateway/Ticketing.Gateway.csproj" />
   </Folder>
   <Folder Name="/src/Services/" />
+  <Folder Name="/src/Services/Assistant/">
+    <Project Path="src/Services/Assistant/Ticketing.Assistant.csproj" />
+  </Folder>
   <Folder Name="/src/Services/Booking/">
     <Project Path="src/Services/Booking/Ticketing.Booking.csproj" />
   </Folder>

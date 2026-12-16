@@ -14,6 +14,8 @@ public sealed class TicketingMetrics
     private readonly Counter<long> _payments;
     private readonly Counter<long> _refunds;
     private readonly Counter<long> _emails;
+    private readonly Counter<long> _assistant;
+    private readonly Counter<long> _tokens;
 
     public TicketingMetrics(IMeterFactory factory)
     {
@@ -22,6 +24,8 @@ public sealed class TicketingMetrics
         _payments = meter.CreateCounter<long>("ticketing.payments", description: "Settled payments");
         _refunds = meter.CreateCounter<long>("ticketing.refunds", description: "Refunds made");
         _emails = meter.CreateCounter<long>("ticketing.emails", description: "Confirmation emails sent");
+        _assistant = meter.CreateCounter<long>("ticketing.assistant", description: "What the booking assistant did");
+        _tokens = meter.CreateCounter<long>("ticketing.assistant.tokens", description: "Language model tokens used");
     }
 
     // Tags stay a short fixed list: one time series is kept for every distinct value.
@@ -29,4 +33,6 @@ public sealed class TicketingMetrics
     public void Payment(string result) => _payments.Add(1, new KeyValuePair<string, object?>("result", result));
     public void Refund() => _refunds.Add(1);
     public void Email() => _emails.Add(1);
+    public void Assistant(string what) => _assistant.Add(1, new KeyValuePair<string, object?>("what", what));
+    public void Tokens(string kind, long count) => _tokens.Add(count, new KeyValuePair<string, object?>("kind", kind));
 }
