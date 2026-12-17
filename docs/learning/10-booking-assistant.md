@@ -3,8 +3,8 @@
 A customer types "two seats together near the stage, under 8000 rupees" and gets seat suggestions and a checkout card.
 The model never books or pays. The customer does, by pressing Confirm.
 
-**Status:** built and tested with a scripted model. It has **not been run against a real model yet** (Claude or
-Gemini), because that needs your own API key (below).
+**Status:** built and tested with a scripted model, and **run live against Gemini** (free tier). It has not been run
+against Claude, which needs a paid key.
 
 ## How it works
 ```
@@ -72,9 +72,16 @@ dotnet user-secrets set "Gemini:ApiKey" "<your key>"
 dotnet user-secrets set "Assistant:Provider" "gemini"
 ```
 `ModelProvider` reaches Gemini through its OpenAI-compatible endpoint, so nothing else in the service changes.
-The model defaults to `gemini-flash-latest`; set `Assistant:GeminiModel` to pin one. With no `Provider`, it uses
-whichever key exists, Claude first. **Gemini is wired but untested against the real service**, and free tiers may use
-prompts for training, so send only made-up requests.
+The model defaults to `gemini-3.1-flash-lite`; set `Assistant:GeminiModel` to change it. With no `Provider`, it uses
+whichever key exists, Claude first. Free tiers may use prompts for training, so send only made-up requests.
+
+**Verified live with Gemini:** a chat found the event, found VIP seats, showed a checkout card (2 seats, 16000 INR)
+and Confirm created a Pending reservation for the same total.
+
+**A real problem found on the way:** Gemini 3 models attach a "thought signature" to every tool call and answer
+400 if it is not sent back. The OpenAI client library drops it. `GeminiSignatureHandler` remembers each signature
+and puts it back (or Google's documented placeholder if it was never seen). Model names also change: `gemini-2.5-flash`
+is closed to new users and `gemini-flash-latest` was overloaded when tried, so the default is a model that worked.
 
 Then sign in at the gateway, `POST /assistant/chat` with `{"message":"two seats together under 8000 rupees for Rock Night"}`,
 and `POST /assistant/proposals/{id}/confirm`. Each message is a paid API call; a few cents at most.
@@ -88,7 +95,7 @@ and `POST /assistant/proposals/{id}/confirm`. Each message is a paid API call; a
 - Each model call is traced in Jaeger, and tokens are counted in `ticketing_assistant_tokens_total`.
 
 ## Not done yet
-- **Not run with the real model.** Its wording and how well it picks tools are unknown until a key is used.
+- **Run live only on Gemini, in a short chat.** How well it handles unusual requests is not measured.
 - **Prompt injection is only reduced.** Data is labelled and clipped, and the model cannot spend money, but the model
   could still be talked into saying something silly. Defences against that belong in RootCause's evaluation work.
 - Conversations and proposals live in memory: a restart forgets them and two copies of the service would not share them.

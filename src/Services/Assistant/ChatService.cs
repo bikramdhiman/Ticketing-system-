@@ -96,7 +96,11 @@ public sealed class ChatService(
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                log.LogError(exception, "The language model call failed");
+                // The provider's own explanation (for example "bad tool schema") is in the response body.
+                var detail = exception is System.ClientModel.ClientResultException { } failure
+                    ? failure.GetRawResponse()?.Content.ToString() : null;
+                log.LogError(exception, "The language model call failed. Provider said: {Detail}",
+                    detail is { Length: > 600 } ? detail[..600] : detail);
                 metrics.Assistant("model_failed");
                 return new ChatResult(ChatOutcome.ModelFailed, key.Item2,
                     Error: "The assistant could not answer just now, try again.");

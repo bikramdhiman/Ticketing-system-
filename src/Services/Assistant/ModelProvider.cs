@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.ClientModel.Primitives;
 using Anthropic;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -33,8 +34,12 @@ public static class ModelProvider
             "anthropic" when anthropicKey is not null =>
                 new AnthropicClient { ApiKey = anthropicKey }.AsIChatClient(options.Model, options.MaxOutputTokens),
             "gemini" when geminiKey is not null =>
-                new OpenAIClient(new ApiKeyCredential(geminiKey), new OpenAIClientOptions { Endpoint = new Uri(GeminiEndpoint) })
-                    .GetChatClient(options.GeminiModel).AsIChatClient(),
+                new OpenAIClient(new ApiKeyCredential(geminiKey), new OpenAIClientOptions
+                {
+                    Endpoint = new Uri(GeminiEndpoint),
+                    Transport = new HttpClientPipelineTransport(
+                        new HttpClient(new GeminiSignatureHandler { InnerHandler = new HttpClientHandler() }))
+                }).GetChatClient(options.GeminiModel).AsIChatClient(),
             _ => null
         };
     }
