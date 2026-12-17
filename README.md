@@ -66,6 +66,8 @@ to sign in and book.
 | Payment | 5004 | Charges, refunds, ledger |
 | Notification | 5005 | Email |
 | FakePsp | 5006 | Simulated payment provider |
+| Assistant | 5007 | Booking assistant (Claude or Gemini): proposes seats, never books |
+| Frontend | 4200 | Angular app, development server only; forwards `/api` to the gateway |
 
 ## Infrastructure
 
@@ -98,3 +100,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 8: testing and CI](docs/learning/08-testing-and-ci.md)
 - [Day 9: failure and recovery](docs/learning/09-failure-and-recovery.md)
 - [Day 10: the booking assistant](docs/learning/10-booking-assistant.md)
+- [Days 11 and 12: the Angular app and the chat with seat map](docs/learning/11-12-frontend.md)

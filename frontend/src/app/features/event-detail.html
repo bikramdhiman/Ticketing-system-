@@ -1,0 +1,56 @@
+<p><a routerLink="/">&larr; All events</a></p>
+@if (event(); as e) {
+  <h1>{{ e.name }}</h1>
+  <p class="muted">{{ e.venue }}, {{ e.city }} · {{ e.startsAt | date: 'EEE d MMM y, h:mm a' }}</p>
+}
+<div class="layout">
+  <section class="card">
+    <div class="bar">
+      <h2>Choose your seats</h2>
+      <button type="button" (click)="refresh()">Refresh availability</button>
+    </div>
+    @if (mapError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    @if (suggested().length > 0) {
+      <p class="hint">
+        The assistant suggested {{ suggested().length }} seats (highlighted).
+        <button type="button" (click)="useSuggestion()">Select them</button>
+      </p>
+    }
+    <app-seat-map
+      [map]="map()"
+      [unavailable]="unavailable()"
+      [selected]="selected()"
+      [suggested]="suggested()"
+      (toggled)="toggle($event)"
+    />
+  </section>
+
+  <aside class="card summary" aria-live="polite">
+    <h2>Your selection</h2>
+    @if (chosen().length === 0) {
+      <p class="muted">Pick up to {{ maxSeats }} seats on the map.</p>
+    } @else {
+      <ul>
+        @for (seat of chosen(); track seat.seatId) {
+          <li>
+            <span>{{ seat.section }} {{ seat.row }}{{ seat.number }}</span>
+            <span>{{ seat.price | money: seat.currency }}</span>
+          </li>
+        }
+      </ul>
+      <p class="total"><span>Total</span> <strong>{{ total() | money: chosen()[0].currency }}</strong></p>
+    }
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    <button class="primary" type="button" [disabled]="chosen().length === 0 || holding()" (click)="hold()">
+      {{ holding() ? 'Holding seats…' : 'Hold seats and pay' }}
+    </button>
+    @if (chosen().length > 0) {
+      <button type="button" (click)="clear()">Clear</button>
+    }
+    <p class="muted small">Seats are held for a few minutes while the payment is made.</p>
+  </aside>
+</div>

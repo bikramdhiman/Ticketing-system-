@@ -1,0 +1,32 @@
+<article class="card-inner" [attr.aria-label]="'Booking proposal'">
+  @if (proposal().eventName) {
+    <h4>{{ proposal().eventName }}</h4>
+  }
+  <app-seat-map
+    [map]="map()"
+    [unavailable]="unavailable()"
+    [suggested]="seatIds()"
+    [onlySections]="sections()"
+    [interactive]="false"
+    [compact]="true"
+  />
+  <ul>
+    @for (seat of proposal().seats; track seat.seatId) {
+      <li>
+        <span>{{ seat.section }} {{ seat.row }}{{ seat.number }}</span>
+        <span>{{ seat.priceMinorUnits | money: proposal().currency }}</span>
+      </li>
+    }
+  </ul>
+  <p class="total"><span>Total</span> <strong>{{ proposal().totalMinorUnits | money: proposal().currency }}</strong></p>
+  @if (confirmed()) {
+    <p class="muted">Confirmed. Opening checkout…</p>
+  } @else if (expired()) {
+    <p class="muted">This suggestion has expired. Ask again for fresh seats.</p>
+  } @else {
+    <button class="primary" type="button" [disabled]="confirming()" (click)="confirm.emit(proposal().proposalId)">
+      {{ confirming() ? 'Booking…' : 'Confirm and hold these seats' }}
+    </button>
+    <p class="muted small">Nothing is held or charged until you confirm. Valid until {{ proposal().expiresAt | date: 'shortTime' }}.</p>
+  }
+</article>

@@ -1,0 +1,26 @@
+<section class="card narrow" aria-live="polite">
+  <h1 [class.ok]="status() === 'Confirmed'" [class.bad]="status() === 'PaymentFailed' || status() === 'Expired' || status() === 'Cancelled'">
+    {{ headline() }}
+  </h1>
+  <p>{{ detail() }}</p>
+
+  @if (reservation(); as r) {
+    <dl>
+      <dt>Seats</dt>
+      <dd>{{ seatNames() || r.seatIds.length + ' seats' }}</dd>
+      <dt>Total</dt>
+      <dd>{{ r.totalMinorUnits | money: r.currency }}</dd>
+      <dt>Reservation</dt>
+      <dd class="mono">{{ r.id }}</dd>
+    </dl>
+    @if (pending()) {
+      <p class="muted">Seats held for another {{ remaining() }}.</p>
+      <button type="button" (click)="cancel()">Cancel booking</button>
+    } @else {
+      <a class="button primary" routerLink="/">Back to events</a>
+    }
+  }
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+</section>

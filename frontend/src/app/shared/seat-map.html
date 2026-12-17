@@ -1,0 +1,37 @@
+@if (!compact()) {
+  <ul class="legend" aria-label="Legend">
+    <li><span class="swatch free"></span> Available</li>
+    <li><span class="swatch selected"></span> Selected</li>
+    <li><span class="swatch suggested"></span> Suggested</li>
+    <li><span class="swatch taken"></span> Taken</li>
+  </ul>
+}
+@if (map() === null) {
+  <p class="muted">Loading seats…</p>
+}
+@for (section of sections(); track section.section) {
+  <section class="section" [class.compact]="compact()">
+    <h3>
+      {{ section.section }}
+      <span class="price">{{ section.priceMinorUnits | money: section.currency }}</span>
+    </h3>
+    @for (row of section.rows; track row.row) {
+      <div class="row" role="group" [attr.aria-label]="section.section + ' row ' + row.row">
+        <span class="row-label" aria-hidden="true">{{ row.row }}</span>
+        @for (seat of row.seats; track seat.seatId) {
+          <button
+            type="button"
+            class="seat"
+            [class]="'seat ' + state(seat.seatId)"
+            [disabled]="!interactive() || state(seat.seatId) === 'taken'"
+            [attr.aria-pressed]="interactive() ? state(seat.seatId) === 'selected' : null"
+            [attr.aria-label]="label(section.section, row.row, seat.number, seat.seatId)"
+            (click)="toggled.emit(seat.seatId)"
+          >
+            {{ seat.number }}
+          </button>
+        }
+      </div>
+    }
+  </section>
+}

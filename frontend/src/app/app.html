@@ -1,0 +1,20 @@
+<header class="topbar">
+  <a routerLink="/" class="brand">Ticketing</a>
+  <nav>
+    @if (customer(); as name) {
+      <button class="primary" type="button" (click)="toggleChat()" [attr.aria-expanded]="chatOpen()">
+        {{ chatOpen() ? 'Hide assistant' : 'Ask the assistant' }}
+      </button>
+      <span class="who">{{ name }}</span>
+      <button type="button" (click)="signOut()">Sign out</button>
+    } @else {
+      <a class="button" routerLink="/signin">Sign in</a>
+    }
+  </nav>
+</header>
+<main>
+  <router-outlet />
+</main>
+@if (customer() && chatOpen()) {
+  <app-chat-panel />
+}

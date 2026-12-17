@@ -1,0 +1,64 @@
+<aside class="panel" aria-label="Booking assistant">
+  <header>
+    <h2>Booking assistant</h2>
+    <span>
+      <button type="button" (click)="reset()" [disabled]="messages().length === 0">New chat</button>
+      <button type="button" (click)="close()" aria-label="Close the assistant">&times;</button>
+    </span>
+  </header>
+
+  <div class="log" #log role="log" aria-live="polite">
+    @if (messages().length === 0) {
+      <p class="muted">
+        Tell me what you are looking for and I will suggest seats. I can only suggest: you press Confirm to book.
+      </p>
+      <div class="chips">
+        @for (example of examples; track example) {
+          <button type="button" class="chip" (click)="send(example)">{{ example }}</button>
+        }
+      </div>
+    }
+    @for (message of messages(); track $index) {
+      @switch (message.kind) {
+        @case ('user') {
+          <div class="bubble user">{{ message.text }}</div>
+        }
+        @case ('assistant') {
+          <div class="bubble assistant">
+            {{ message.text }}
+            @if (message.proposal; as proposal) {
+              <app-proposal-card
+                [proposal]="proposal"
+                [map]="maps()[proposal.eventId] ?? null"
+                [unavailable]="unavailable()[proposal.eventId] ?? []"
+                [confirming]="confirming() === proposal.proposalId"
+                [confirmed]="confirmed().includes(proposal.proposalId)"
+                (confirm)="confirm($event)"
+              />
+            }
+          </div>
+        }
+        @case ('error') {
+          <div class="bubble error" role="alert">{{ message.text }}</div>
+        }
+      }
+    }
+    @if (sending()) {
+      <div class="bubble assistant muted">Thinking…</div>
+    }
+  </div>
+
+  <form (ngSubmit)="send()">
+    <textarea
+      name="message"
+      rows="2"
+      [maxLength]="maxLength"
+      placeholder="For example: two seats together under 8000 rupees"
+      [ngModel]="text()"
+      (ngModelChange)="text.set($event)"
+      (keydown.enter)="$event.preventDefault(); send()"
+      aria-label="Your message"
+    ></textarea>
+    <button class="primary" type="submit" [disabled]="!canSend()">Send</button>
+  </form>
+</aside>
