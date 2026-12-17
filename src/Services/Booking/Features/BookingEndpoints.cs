@@ -19,8 +19,16 @@ public static class BookingEndpoints
 
         bookings.MapPost("/", async (HoldSeatsRequest request,
             ClaimsPrincipal user,
-            [FromHeader(Name = "Idempotency-Key")] string? key, ISender sender, CancellationToken ct) =>
+            [FromHeader(Name = "Idempotency-Key")] string? key, [FromHeader(Name = Admission.Header)] string? pass,
+            IConfiguration configuration, ISender sender, CancellationToken ct) =>
         {
+            // A protected event cannot be booked without the pass the waiting room hands out. This is the one place
+            // every way of booking passes through, the assistant included, so nobody can walk around the queue.
+            if (Admission.ProtectedEvents(configuration).Contains(request.EventId)
+                && !await Admission.IsValidAsync(configuration, pass, user.CustomerId(), request.EventId))
+                return Results.Json(new Error(Admission.RequiredCode, "This event has a waiting room. Join the queue first."),
+                    statusCode: StatusCodes.Status403Forbidden);
+
             var result = await sender.Send(new HoldSeatsCommand(request.EventId, user.CustomerId(), request.SeatIds ?? [],
                 string.IsNullOrWhiteSpace(key) ? null : key), ct);
             return result.IsSuccess

@@ -1,0 +1,28 @@
+<main class="queue">
+  <h1>You are in the waiting room</h1>
+  <p>
+    {{ eventName() }} is very popular. To keep things fair, people are let in a few at a time, in the order they
+    arrived. Please keep this page open: you will be taken to the seats as soon as it is your turn.
+  </p>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (status(); as s) {
+    @if (s.state === 'waiting') {
+      <p class="position" role="status">
+        Your place in line: <strong>{{ s.position }}</strong>
+      </p>
+      <p class="estimate">About {{ minutes() }} {{ minutes() === 1 ? 'minute' : 'minutes' }} to wait. You can leave and come back, and your place is kept while you stay in line.</p>
+    } @else if (s.state === 'admitted') {
+      <p class="position" role="status">It is your turn. Taking you to the seats…</p>
+    } @else if (s.state === 'not-queued') {
+      <p role="status">You are not in line any more.</p>
+    }
+  } @else if (!error()) {
+    <p role="status">Taking your place in line…</p>
+  }
+
+  <button type="button" (click)="leave()" class="secondary">Leave the line</button>
+</main>

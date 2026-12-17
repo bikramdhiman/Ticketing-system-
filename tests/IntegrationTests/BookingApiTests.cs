@@ -138,7 +138,8 @@ public sealed class BookingApiTests(BookingApi api) : IClassFixture<BookingApi>
         var responses = await Task.WhenAll(buyers.Select(buyer => Hold(buyer, seat)));
 
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
-        Assert.Equal(99, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        var statuses = string.Join(", ", responses.GroupBy(r => r.StatusCode).Select(g => $"{g.Key} x{g.Count()}"));
+        Assert.True(responses.Count(r => r.StatusCode == HttpStatusCode.Conflict) == 99, $"Answers were: {statuses}");
 
         await using var scope = api.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();

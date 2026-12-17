@@ -1,8 +1,11 @@
 import { inject } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { createActionGroup, createFeature, createReducer, emptyProps, on, props } from '@ngrx/store';
-import { catchError, forkJoin, map, mergeMap, of, switchMap } from 'rxjs';
+import { Store } from '@ngrx/store';
+import { catchError, forkJoin, map, mergeMap, of, switchMap, take, takeUntil } from 'rxjs';
+import { sessionFeature } from './session';
 import { Api, errorText } from '../core/api';
+import { LiveSeats, LiveStatus, SeatState } from '../core/live-seats';
 import { EventSummary, SeatMap } from '../core/models';
 
 export const EventsActions = createActionGroup({
@@ -14,6 +17,10 @@ export const EventsActions = createActionGroup({
     'Load Seat Map': props<{ eventId: string }>(),
     'Load Seat Map Succeeded': props<{ map: SeatMap; unavailable: string[] }>(),
     'Load Seat Map Failed': props<{ eventId: string; error: string }>(),
+    Watch: props<{ eventId: string }>(),
+    Unwatch: emptyProps(),
+    'Live Status Changed': props<{ status: LiveStatus }>(),
+    'Seats Changed': props<{ eventId: string; seatIds: string[]; state: SeatState }>(),
   },
 });
 
@@ -25,6 +32,8 @@ export interface EventsState {
   /** Seats that are sold or held right now, by event id. */
   unavailable: Record<string, string[]>;
   mapStatus: 'idle' | 'loading' | 'failed';
+  /** Whether the screen is being updated live. */
+  live: LiveStatus;
   error: string | null;
 }
 
@@ -34,6 +43,7 @@ export const initialEvents: EventsState = {
   maps: {},
   unavailable: {},
   mapStatus: 'idle',
+  live: 'off',
   error: null,
 };
 
@@ -58,6 +68,14 @@ export const eventsFeature = createFeature({
       }),
     ),
     on(EventsActions.loadSeatMapFailed, (s, { error }): EventsState => ({ ...s, mapStatus: 'failed', error })),
+    on(EventsActions.liveStatusChanged, (s, { status }): EventsState => ({ ...s, live: status })),
+    on(EventsActions.unwatch, (s): EventsState => ({ ...s, live: 'off' })),
+    on(EventsActions.seatsChanged, (s, { eventId, seatIds, state }): EventsState => {
+      const now = s.unavailable[eventId] ?? [];
+      // Held and sold seats cannot be chosen. A released seat can be chosen again.
+      const next = state === 'released' ? now.filter((id) => !seatIds.includes(id)) : [...new Set([...now, ...seatIds])];
+      return { ...s, unavailable: { ...s.unavailable, [eventId]: next } };
+    }),
   ),
 });
 
@@ -90,4 +108,33 @@ export const loadSeatMap$ = createEffect(
   { functional: true },
 );
 
-export const eventsEffects = { loadEvents$, loadSeatMap$ };
+/**
+ * Keeps one live connection while a seat page is open. A new Watch replaces the old connection, and Unwatch closes
+ * it. After a reconnect the seats are loaded again, because messages sent during the gap were missed.
+ */
+export const watch$ = createEffect(
+  (actions$ = inject(Actions), store = inject(Store), live = inject(LiveSeats)) =>
+    actions$.pipe(
+      ofType(EventsActions.watch),
+      switchMap(({ eventId }) =>
+        store.select(sessionFeature.selectToken).pipe(
+          take(1),
+          switchMap((token) => (token ? live.watch(eventId, token) : of())),
+          map((event) => {
+            switch (event.kind) {
+              case 'status':
+                return EventsActions.liveStatusChanged({ status: event.status });
+              case 'seats':
+                return EventsActions.seatsChanged({ eventId: event.eventId, seatIds: event.seatIds, state: event.state });
+              case 'resync':
+                return EventsActions.loadSeatMap({ eventId });
+            }
+          }),
+          takeUntil(actions$.pipe(ofType(EventsActions.unwatch))),
+        ),
+      ),
+    ),
+  { functional: true },
+);
+
+export const eventsEffects = { loadEvents$, loadSeatMap$, watch$ };

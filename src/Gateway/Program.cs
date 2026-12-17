@@ -5,6 +5,7 @@ using Ticketing.ServiceDefaults;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("gateway").AddTicketingAuthentication();
 builder.Services.AddRateLimits();
+builder.Services.AddWaitingRoom(builder.Configuration);
 // Which path goes to which service, and what is required on the way, is configuration: see appsettings.json.
 builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 
@@ -15,6 +16,7 @@ app.UseRateLimiter(); // after authentication, so it knows who is asking
 app.UseAuthorization();
 
 app.MapServiceDefaults();
+app.MapWaitingRoom();
 
 // DEVELOPMENT ONLY: hands a token to anyone for any name, in place of a real sign-in.
 if (app.Environment.IsDevelopment())

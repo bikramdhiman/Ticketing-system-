@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Ticketing.Assistant.Seats;
+using Ticketing.ServiceDefaults;
 
 namespace Ticketing.Assistant;
 
@@ -45,11 +46,14 @@ public sealed class BookingClient(HttpClient http)
     }
 
     /// <summary>Books the proposal. The key makes a repeated confirmation return the same reservation.</summary>
-    public async Task<HttpResponseMessage> BookAsync(Proposal proposal, string token, CancellationToken ct)
+    public async Task<HttpResponseMessage> BookAsync(Proposal proposal, string token, string? admission, CancellationToken ct)
     {
         using var request = Signed(HttpMethod.Post, "bookings", token);
         request.Content = JsonContent.Create(new { proposal.EventId, SeatIds = proposal.Seats.Select(s => s.SeatId) });
         request.Headers.Add("Idempotency-Key", $"assistant-{proposal.Id}");
+        // The pass is the customer's own, from the waiting room. The assistant only passes it along.
+        if (!string.IsNullOrWhiteSpace(admission))
+            request.Headers.Add(Admission.Header, admission);
         return await http.SendAsync(request, ct);
     }
 

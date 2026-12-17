@@ -4,6 +4,7 @@ using StackExchange.Redis;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Features;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.Booking.Realtime;
 using Ticketing.Booking.Sagas;
 using Ticketing.ServiceDefaults;
 
@@ -35,6 +36,8 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("Booking").Get<Bo
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<Program>());
 builder.Services.AddHostedService<ExpirySweeper>();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<ISeatNotifier, SignalRSeatNotifier>();
 
 builder.Services.AddMassTransit(bus =>
 {
@@ -87,6 +90,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapBookingEndpoints();
+app.MapHub<SeatsHub>(SeatsHub.Path);
 app.MapServiceDefaults();
 
 app.Run();

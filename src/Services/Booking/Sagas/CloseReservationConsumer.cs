@@ -3,11 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.Booking.Realtime;
 
 namespace Ticketing.Booking.Sagas;
 
 public sealed class CloseReservationConsumer(
-    BookingDbContext db, SeatHolds holds, ILogger<CloseReservationConsumer> log) : IConsumer<CloseReservation>
+    BookingDbContext db, SeatHolds holds, ISeatNotifier seats, ILogger<CloseReservationConsumer> log)
+    : IConsumer<CloseReservation>
 {
     public async Task Consume(ConsumeContext<CloseReservation> context)
     {
@@ -22,5 +24,7 @@ public sealed class CloseReservationConsumer(
         log.LogInformation("Reservation {ReservationId} closed as {Status}", reservation.Id, reservation.Status);
 
         await holds.TryReleaseAsync(reservation.EventId, reservation.Seats.Select(s => s.SeatId), reservation.Id);
+        await seats.ChangedAsync(
+            reservation.EventId, [.. reservation.Seats.Select(s => s.SeatId)], SeatState.Released);
     }
 }

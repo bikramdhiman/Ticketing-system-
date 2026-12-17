@@ -7,6 +7,14 @@
   <section class="card">
     <div class="bar">
       <h2>Choose your seats</h2>
+      <span class="live" [class.on]="live() === 'live'" role="status">
+        @switch (live()) {
+          @case ('live') { Live: seats update as people book }
+          @case ('connecting') { Connecting… }
+          @case ('reconnecting') { Reconnecting… seats may be out of date }
+          @default { Not live: press Refresh to update }
+        }
+      </span>
       <button type="button" (click)="refresh()">Refresh availability</button>
     </div>
     @if (mapError(); as message) {

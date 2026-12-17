@@ -34,6 +34,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
     <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
     <!-- Do not move these to a new major version (MediatR 13, MassTransit 9): those need a commercial licence. -->
     <PackageVersion Include="MediatR" Version="12.5.0" />

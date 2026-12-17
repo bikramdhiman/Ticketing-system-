@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.Booking.Realtime;
 
 namespace Ticketing.Booking.Sagas;
 
@@ -11,7 +12,7 @@ namespace Ticketing.Booking.Sagas;
 /// for a seat, the unique index fails one save; its retry then sees the seat as sold.
 /// </summary>
 public sealed class IssueTicketsConsumer(
-    BookingDbContext db, SeatHolds holds, TimeProvider time, ILogger<IssueTicketsConsumer> log)
+    BookingDbContext db, SeatHolds holds, TimeProvider time, ISeatNotifier seats, ILogger<IssueTicketsConsumer> log)
     : IConsumer<IssueTickets>
 {
     public async Task Consume(ConsumeContext<IssueTickets> context)
@@ -55,6 +56,8 @@ public sealed class IssueTicketsConsumer(
             await db.SaveChangesAsync(ct);
             // Only clean-up: the Tickets table now guards these seats, so Redis being down must not hold tickets back.
             await holds.TryReleaseAsync(reservation.EventId, seatIds, id);
+            if (reservation.Status == ReservationStatus.Confirmed)
+                await seats.ChangedAsync(reservation.EventId, seatIds, SeatState.Sold);
             return;
         }
 

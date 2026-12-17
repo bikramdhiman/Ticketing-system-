@@ -64,7 +64,9 @@ public sealed class TestClock : TimeProvider
 }
 
 /// <summary>The real Assistant service, wired to the in-memory Catalog and Booking, with a scripted model.</summary>
-public sealed class AssistantApi(PurchaseSystem system, IChatClient? model, AssistantOptions? options = null)
+public sealed class AssistantApi(
+    PurchaseSystem system, IChatClient? model, AssistantOptions? options = null,
+    WebApplicationFactory<Ticketing.Booking.Data.BookingDbContext>? booking = null)
     : WebApplicationFactory<ChatService>
 {
     public TestClock Clock { get; } = new();
@@ -83,7 +85,7 @@ public sealed class AssistantApi(PurchaseSystem system, IChatClient? model, Assi
             services.AddHttpClient<CatalogReader>()
                 .ConfigurePrimaryHttpMessageHandler(() => system.Booking.Catalog.Server.CreateHandler());
             services.AddHttpClient<BookingClient>()
-                .ConfigurePrimaryHttpMessageHandler(() => system.Booking.Server.CreateHandler());
+                .ConfigurePrimaryHttpMessageHandler(() => (booking ?? system.Booking).Server.CreateHandler());
         });
     }
 

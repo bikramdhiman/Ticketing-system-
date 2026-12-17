@@ -60,7 +60,7 @@ assistant.MapPost("/proposals/{id:guid}/confirm", async (Guid id, ClaimsPrincipa
         return Results.Json(new { error = "This proposal has expired. Ask the assistant again." },
             statusCode: StatusCodes.Status410Gone);
 
-    using var response = await booking.BookAsync(proposal, BearerToken(http), ct);
+    using var response = await booking.BookAsync(proposal, BearerToken(http), http.Headers[Admission.Header].ToString(), ct);
     var body = await response.Content.ReadAsStringAsync(ct);
     if (response.IsSuccessStatusCode)
     {

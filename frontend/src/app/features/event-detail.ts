@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input } from '@angular/core';
+import { Component, OnDestroy, computed, effect, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Store } from '@ngrx/store';
 import { MoneyPipe } from '../core/format';
@@ -14,7 +14,7 @@ import { EventsActions, eventsFeature } from '../store/events';
   templateUrl: './event-detail.html',
   styleUrl: './event-detail.css',
 })
-export class EventDetailComponent {
+export class EventDetailComponent implements OnDestroy {
   /** From the address, thanks to withComponentInputBinding. */
   readonly id = input.required<string>();
 
@@ -30,6 +30,7 @@ export class EventDetailComponent {
   protected readonly holding = this.store.selectSignal(bookingFeature.selectHolding);
   protected readonly error = this.store.selectSignal(bookingFeature.selectError);
   protected readonly mapError = this.store.selectSignal(eventsFeature.selectError);
+  protected readonly live = this.store.selectSignal(eventsFeature.selectLive);
 
   protected readonly event = computed(() => this.events().find((e) => e.id === this.id()));
   protected readonly map = computed(() => this.maps()[this.id()] ?? null);
@@ -52,10 +53,15 @@ export class EventDetailComponent {
   constructor() {
     effect(() => {
       this.store.dispatch(EventsActions.loadSeatMap({ eventId: this.id() }));
+      this.store.dispatch(EventsActions.watch({ eventId: this.id() }));
       if (this.events().length === 0) {
         this.store.dispatch(EventsActions.loadEvents());
       }
     });
+  }
+
+  ngOnDestroy(): void {
+    this.store.dispatch(EventsActions.unwatch());
   }
 
   protected toggle(seatId: string): void {

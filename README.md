@@ -60,7 +60,7 @@ to sign in and book.
 
 | Service | Port | Job |
 |---|---|---|
-| Gateway | 5000 | Routing, sign-in (development only), rate limiting; waiting room later |
+| Gateway | 5000 | Routing, sign-in (development only), rate limiting, waiting room |
 | EventCatalog | 5002 | Events, venues, seat maps |
 | Booking | 5003 | Seat holds, reservation saga, tickets |
 | Payment | 5004 | Charges, refunds, ledger |
@@ -101,3 +101,4 @@ unpacked into the folders above) and install the two tools with
 - [Day 9: failure and recovery](docs/learning/09-failure-and-recovery.md)
 - [Day 10: the booking assistant](docs/learning/10-booking-assistant.md)
 - [Days 11 and 12: the Angular app and the chat with seat map](docs/learning/11-12-frontend.md)
+- [Days 13 and 14: live seat updates and the waiting room](docs/learning/13-14-live-seats-waiting-room.md)

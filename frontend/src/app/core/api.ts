@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
-import { ChatReply, EventSummary, Payment, Reservation, SeatMap } from './models';
+import { ChatReply, EventSummary, Payment, QueueStatus, Reservation, SeatMap, WAITING_ROOM_REQUIRED } from './models';
 
 /** Every call the app makes. The dev server forwards /api to the gateway, which is the only door in. */
 @Injectable({ providedIn: 'root' })
@@ -27,12 +27,24 @@ export class Api {
   }
 
   /** The key makes a repeated request (double click, retry) return the same reservation, not a second one. */
-  hold(eventId: string, seatIds: string[], idempotencyKey: string): Observable<Reservation> {
+  hold(eventId: string, seatIds: string[], idempotencyKey: string, pass: string | null = null): Observable<Reservation> {
     return this.http.post<Reservation>(
       '/api/bookings',
       { eventId, seatIds },
-      { headers: { 'Idempotency-Key': idempotencyKey } },
+      { headers: admitted({ 'Idempotency-Key': idempotencyKey }, pass) },
     );
+  }
+
+  joinQueue(eventId: string): Observable<QueueStatus> {
+    return this.http.post<QueueStatus>(`/api/queue/${eventId}`, {});
+  }
+
+  queueStatus(eventId: string): Observable<QueueStatus> {
+    return this.http.get<QueueStatus>(`/api/queue/${eventId}`);
+  }
+
+  leaveQueue(eventId: string): Observable<void> {
+    return this.http.delete<void>(`/api/queue/${eventId}`);
   }
 
   reservation(id: string): Observable<Reservation> {
@@ -51,9 +63,19 @@ export class Api {
     return this.http.post<ChatReply>('/api/assistant/chat', { message, conversationId });
   }
 
-  confirmProposal(proposalId: string): Observable<Reservation> {
-    return this.http.post<Reservation>(`/api/assistant/proposals/${proposalId}/confirm`, {});
+  confirmProposal(proposalId: string, pass: string | null = null): Observable<Reservation> {
+    return this.http.post<Reservation>(`/api/assistant/proposals/${proposalId}/confirm`, {}, { headers: admitted({}, pass) });
   }
+}
+
+/** Adds the waiting room's pass, when the customer has one. */
+function admitted(headers: Record<string, string>, pass: string | null): Record<string, string> {
+  return pass ? { ...headers, 'X-Admission': pass } : headers;
+}
+
+/** True when Booking turned a request away because the event has a waiting room and the customer has no valid pass. */
+export function needsWaitingRoom(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && error.status === 403 && error.error?.code === WAITING_ROOM_REQUIRED;
 }
 
 /** Turns a failed call into a sentence a customer can read. */

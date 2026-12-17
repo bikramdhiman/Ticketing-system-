@@ -69,5 +69,17 @@ export interface ChatReply {
   proposal: Proposal | null;
 }
 
+/** Where somebody stands in an event's waiting room. "open" means the event has no queue. */
+export interface QueueStatus {
+  state: 'open' | 'waiting' | 'admitted' | 'not-queued';
+  position: number | null;
+  estimatedSeconds: number | null;
+  /** The pass to show when booking. Only present once admitted. */
+  pass: string | null;
+}
+
+/** The code Booking answers with when a protected event is booked without a pass. */
+export const WAITING_ROOM_REQUIRED = 'waiting_room.required';
+
 /** A reservation that has not been paid yet is the only one that can still change. */
 export const isFinished = (status: string): boolean => status !== 'Pending';

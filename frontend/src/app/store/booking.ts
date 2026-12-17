@@ -3,9 +3,10 @@ import { Router } from '@angular/router';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Store, createActionGroup, createFeature, createReducer, emptyProps, on, props } from '@ngrx/store';
 import { catchError, concatMap, exhaustMap, forkJoin, map, of, switchMap, takeUntil, takeWhile, tap, timer, withLatestFrom } from 'rxjs';
-import { Api, errorText } from '../core/api';
+import { Api, errorText, needsWaitingRoom } from '../core/api';
 import { Payment, Reservation, isFinished } from '../core/models';
 import { EventsActions } from './events';
+import { QueueActions, queueFeature } from './queue';
 
 export const BookingActions = createActionGroup({
   source: 'Booking',
@@ -55,6 +56,18 @@ export const bookingFeature = createFeature({
         ? { ...s, error: `You can choose at most ${MAX_SEATS} seats.` }
         : { ...s, selected: [...s.selected, seatId], error: null };
     }),
+    // Somebody else took a seat I had picked. (While my own hold is in flight the news is about my own seats.)
+    on(EventsActions.seatsChanged, (s, { seatIds, state }): BookingState => {
+      if (s.holding || state === 'released') return s;
+      const lost = s.selected.filter((id) => seatIds.includes(id));
+      return lost.length === 0
+        ? s
+        : {
+            ...s,
+            selected: s.selected.filter((id) => !lost.includes(id)),
+            error: `${lost.length === 1 ? 'A seat you picked was' : 'Some seats you picked were'} just taken by someone else.`,
+          };
+    }),
     on(BookingActions.clearSelection, (s): BookingState => ({ ...s, selected: [], error: null })),
     on(BookingActions.hold, (s): BookingState => ({ ...s, holding: true, error: null })),
     on(
@@ -78,11 +91,16 @@ export const hold$ = createEffect(
   (actions$ = inject(Actions), store = inject(Store), api = inject(Api)) =>
     actions$.pipe(
       ofType(BookingActions.hold),
-      withLatestFrom(store.select(bookingFeature.selectSelected)),
-      exhaustMap(([{ eventId }, seatIds]) =>
-        api.hold(eventId, seatIds, crypto.randomUUID()).pipe(
+      withLatestFrom(store.select(bookingFeature.selectSelected), store.select(queueFeature.selectPasses)),
+      exhaustMap(([{ eventId }, seatIds, passes]) =>
+        api.hold(eventId, seatIds, crypto.randomUUID(), passes[eventId] ?? null).pipe(
           map((reservation) => BookingActions.holdSucceeded({ reservation })),
-          catchError((error) => of(BookingActions.holdFailed({ eventId, error: errorText(error) }))),
+          catchError((error) =>
+            // The seats stay selected: after the queue, the customer comes back and presses Hold again.
+            needsWaitingRoom(error)
+              ? of(BookingActions.holdFailed({ eventId, error: 'This sale has a waiting room.' }), QueueActions.required({ eventId }))
+              : of(BookingActions.holdFailed({ eventId, error: errorText(error) })),
+          ),
         ),
       ),
     ),

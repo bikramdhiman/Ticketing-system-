@@ -7,3 +7,6 @@
 .hint { background: var(--suggest); border-radius: 8px; padding: 0.5rem 0.75rem; }
 .summary button { width: 100%; margin-top: 0.5rem; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+.live { font-size: 0.8rem; color: var(--muted); }
+.live.on { color: var(--ok); }
+.live.on::before { content: '● '; }

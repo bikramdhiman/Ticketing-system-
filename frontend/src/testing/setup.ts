@@ -5,11 +5,29 @@ import { provideRouter } from '@angular/router';
 import { provideEffects } from '@ngrx/effects';
 import { provideState, provideStore } from '@ngrx/store';
 import { authInterceptor } from '../app/core/auth';
+import { LiveEvent, LiveSeats } from '../app/core/live-seats';
+import { Observable, Subject, finalize } from 'rxjs';
 import { Proposal, Reservation, SeatMap } from '../app/core/models';
 import { assistantEffects, assistantFeature } from '../app/store/assistant';
 import { bookingEffects, bookingFeature } from '../app/store/booking';
 import { eventsEffects, eventsFeature } from '../app/store/events';
+import { queueEffects, queueFeature } from '../app/store/queue';
 import { sessionEffects, sessionFeature } from '../app/store/session';
+
+/** A live connection a test controls: it can "send" seat changes and see whether the app closed it. */
+export class FakeLiveSeats {
+  readonly connections: { eventId: string; token: string; open: boolean; send: Subject<LiveEvent> }[] = [];
+
+  watch(eventId: string, token: string): Observable<LiveEvent> {
+    const connection = { eventId, token, open: true, send: new Subject<LiveEvent>() };
+    this.connections.push(connection);
+    return connection.send.pipe(finalize(() => (connection.open = false)));
+  }
+
+  get last() {
+    return this.connections[this.connections.length - 1];
+  }
+}
 
 /** The real store and effects with a fake network, so a test can see exactly which calls the app makes. */
 export function configureApp(): void {
@@ -24,7 +42,9 @@ export function configureApp(): void {
       provideState(eventsFeature),
       provideState(bookingFeature),
       provideState(assistantFeature),
-      provideEffects(sessionEffects, eventsEffects, bookingEffects, assistantEffects),
+      provideState(queueFeature),
+      provideEffects(sessionEffects, eventsEffects, bookingEffects, assistantEffects, queueEffects),
+      { provide: LiveSeats, useClass: FakeLiveSeats },
     ],
   });
 }

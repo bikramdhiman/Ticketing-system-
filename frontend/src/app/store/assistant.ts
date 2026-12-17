@@ -2,10 +2,11 @@ import { inject } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Store, createActionGroup, createFeature, createReducer, emptyProps, on, props } from '@ngrx/store';
 import { catchError, exhaustMap, filter, map, mergeMap, of, withLatestFrom } from 'rxjs';
-import { Api, errorText } from '../core/api';
+import { Api, errorText, needsWaitingRoom } from '../core/api';
 import { Proposal, Reservation } from '../core/models';
 import { BookingActions } from './booking';
 import { EventsActions } from './events';
+import { QueueActions, queueFeature } from './queue';
 import { SessionActions } from './session';
 
 export const AssistantActions = createActionGroup({
@@ -149,20 +150,36 @@ export const loadMapForProposal$ = createEffect(
 
 /** The one place the assistant's suggestion becomes a real hold. Only the customer's click gets here. */
 export const confirm$ = createEffect(
-  (actions$ = inject(Actions), api = inject(Api)) =>
+  (actions$ = inject(Actions), api = inject(Api), store = inject(Store)) =>
     actions$.pipe(
       ofType(AssistantActions.confirm),
-      exhaustMap(({ proposalId }) =>
-        api.confirmProposal(proposalId).pipe(
+      withLatestFrom(store.select(assistantFeature.selectMessages), store.select(queueFeature.selectPasses)),
+      exhaustMap(([{ proposalId }, messages, passes]) => {
+        const eventId = proposalOf(messages, proposalId)?.eventId;
+        return api.confirmProposal(proposalId, (eventId && passes[eventId]) || null).pipe(
           mergeMap((reservation) => [
             AssistantActions.confirmed({ proposalId, reservation }),
             BookingActions.holdSucceeded({ reservation }),
           ]),
-          catchError((error) => of(AssistantActions.confirmFailed({ proposalId, error: errorText(error) }))),
-        ),
-      ),
+          catchError((error) =>
+            needsWaitingRoom(error) && eventId
+              ? of(
+                  AssistantActions.confirmFailed({ proposalId, error: 'This sale has a waiting room. Join the queue, then confirm again.' }),
+                  QueueActions.required({ eventId }),
+                )
+              : of(AssistantActions.confirmFailed({ proposalId, error: errorText(error) })),
+          ),
+        );
+      }),
     ),
   { functional: true },
 );
+
+function proposalOf(messages: ChatMessage[], proposalId: string): Proposal | null {
+  for (const message of messages) {
+    if (message.kind === 'assistant' && message.proposal?.proposalId === proposalId) return message.proposal;
+  }
+  return null;
+}
 
 export const assistantEffects = { send$, loadMapForProposal$, confirm$ };

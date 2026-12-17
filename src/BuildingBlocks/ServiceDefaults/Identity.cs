@@ -39,6 +39,18 @@ public static class Identity
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ClockSkew = TimeSpan.FromSeconds(30)
                 };
+                // A browser cannot add a header to a WebSocket, so a live connection sends its token in the address.
+                // Only for /hubs: anywhere else a token in an address would end up in logs.
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        if (context.Request.Path.StartsWithSegments("/hubs")
+                            && context.Request.Query["access_token"] is { Count: > 0 } token)
+                            context.Token = token;
+                        return Task.CompletedTask;
+                    }
+                };
             });
         builder.Services.AddAuthorizationBuilder()
             .AddPolicy(CustomerPolicy, policy => policy.RequireAuthenticatedUser()

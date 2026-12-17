@@ -5,6 +5,7 @@ using StackExchange.Redis;
 using Ticketing.Booking.Data;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure;
+using Ticketing.Booking.Realtime;
 using Ticketing.ServiceDefaults;
 using Ticketing.SharedKernel;
 
@@ -22,7 +23,7 @@ public sealed record BookingOptions
 
 public sealed class HoldSeatsHandler(
     BookingDbContext db, CatalogClient catalog, SeatHolds holds, BookingOptions options, TimeProvider time,
-    IPublishEndpoint bus, TicketingMetrics metrics, ILogger<HoldSeatsHandler> log)
+    IPublishEndpoint bus, TicketingMetrics metrics, ISeatNotifier notifier, ILogger<HoldSeatsHandler> log)
     : IRequestHandler<HoldSeatsCommand, Result<ReservationView>>
 {
     // Longer than a request can take. Only matters if the process dies while the marker is set.
@@ -129,6 +130,7 @@ public sealed class HoldSeatsHandler(
             throw;
         }
 
+        await notifier.ChangedAsync(command.EventId, command.SeatIds, SeatState.Held);
         metrics.Booking("created");
         log.LogInformation("Reservation {ReservationId} created for {SeatCount} seats",
             reservation.Id, command.SeatIds.Count);
