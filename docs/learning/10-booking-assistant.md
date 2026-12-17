@@ -3,8 +3,8 @@
 A customer types "two seats together near the stage, under 8000 rupees" and gets seat suggestions and a checkout card.
 The model never books or pays. The customer does, by pressing Confirm.
 
-**Status:** built and tested with a scripted model. It has **not been run against the real Claude model yet**, because
-that needs your own API key (below).
+**Status:** built and tested with a scripted model. It has **not been run against a real model yet** (Claude or
+Gemini), because that needs your own API key (below).
 
 ## How it works
 ```
@@ -63,6 +63,19 @@ cd src/Services/Assistant
 dotnet user-secrets set "Anthropic:ApiKey" "<your key>"
 dotnet run
 ```
+
+### Free option: Google Gemini
+Create a key at aistudio.google.com ("Get API key"), then:
+```powershell
+cd src/Services/Assistant
+dotnet user-secrets set "Gemini:ApiKey" "<your key>"
+dotnet user-secrets set "Assistant:Provider" "gemini"
+```
+`ModelProvider` reaches Gemini through its OpenAI-compatible endpoint, so nothing else in the service changes.
+The model defaults to `gemini-flash-latest`; set `Assistant:GeminiModel` to pin one. With no `Provider`, it uses
+whichever key exists, Claude first. **Gemini is wired but untested against the real service**, and free tiers may use
+prompts for training, so send only made-up requests.
+
 Then sign in at the gateway, `POST /assistant/chat` with `{"message":"two seats together under 8000 rupees for Rock Night"}`,
 and `POST /assistant/proposals/{id}/confirm`. Each message is a paid API call; a few cents at most.
 

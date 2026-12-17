@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Anthropic;
 using Microsoft.Extensions.AI;
 using Ticketing.Assistant;
 using Ticketing.ServiceDefaults;
@@ -26,10 +25,8 @@ builder.Services.AddHttpClient<BookingClient>(client =>
 
 // The key comes from user-secrets or the environment, never from a file of the repository. Without one the
 // assistant is simply off, and the rest of the system works as before.
-var apiKey = builder.Configuration["Anthropic:ApiKey"] ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
-if (!string.IsNullOrWhiteSpace(apiKey))
-    builder.Services.AddSingleton<IChatClient>(_ =>
-        new AnthropicClient { ApiKey = apiKey }.AsIChatClient(options.Model, options.MaxOutputTokens));
+if (ModelProvider.Create(builder.Configuration, options) is { } model)
+    builder.Services.AddSingleton(model);
 
 var app = builder.Build();
 app.UseAuthentication();
